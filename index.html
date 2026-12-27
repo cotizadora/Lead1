@@ -4,23 +4,31 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Entre Cristales: pide desde tu mesa</title>
-<meta name="description" content="Maqueta de la comanda por QR del restobar Entre Cristales.">
+<meta name="description" content="Carta del restobar Entre Cristales: elige y pide desde tu mesa.">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#221d15">
 <meta property="og:title" content="Entre Cristales: pide desde tu mesa">
-<meta property="og:description" content="Maqueta: carta por QR y panel con todas las mesas.">
+<meta property="og:description" content="Elige en la carta y te lo llevamos a la mesa.">
 <meta property="og:image" content="https://cotizadora.github.io/Lead1/img/vista-previa.jpg">
 <link rel="icon" href="img/icono.png">
 <link rel="preload" href="fonts/rye-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="estilo.css?v=4">
+<link rel="preload" href="img/puerta.webp" as="image">
+<link rel="stylesheet" href="estilo.css?v=5">
 </head>
 <body>
 <main id="app"></main>
+<div id="puerta" role="dialog" aria-modal="true" aria-label="Entrada a la carta" hidden>
+  <div class="fondo"></div>
+  <div class="hoja izq"><i class="metal"></i><i class="giro"><b></b></i></div>
+  <div class="hoja der"><i class="metal"></i><i class="giro"><b></b></i></div>
+  <div class="craneo"><div><img src="img/calavera.webp" width="820" height="1320" alt=""><i class="ojo a"></i><i class="ojo b"></i></div></div>
+  <div class="rotulo"><img src="img/logo.webp" width="900" height="199" alt="Entre Cristales Restobar"><p class="placa"></p><button class="btn" id="abrir">Abrir la carta</button></div>
+</div>
 <dialog id="hoja" aria-label="Detalle"></dialog>
 <div id="aviso" role="status" aria-live="polite"></div>
 <noscript>Activa JavaScript para ver la carta.</noscript>
-<script src="carta.js?v=4"></script>
-<script src="qrcode.js"></script>
-<script src="app.js?v=4"></script>
+<script src="carta.js?v=5"></script>
+<script src="comun.js?v=5"></script>
+<script src="cliente.js?v=5"></script>
 </body>
 </html>

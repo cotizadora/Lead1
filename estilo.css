@@ -147,6 +147,19 @@ fieldset{border:0;padding:0;margin:14px 0}legend,.et{font-weight:700;padding:0;m
 .nohay .ver span:first-child{text-decoration:line-through}.falta{color:#ff9d86!important}
 .ed .grupo>.btn{margin-top:12px}.pila{display:flex;flex-direction:column;gap:12px}.pap select.campo{min-height:50px}.pap .lnk{color:var(--vino)}
 
+/* ventana de una mesa: en computador queda al costado y el mapa sigue a la vista */
+.pap .tit h2{align-self:center}
+.chapa{font-weight:700;font-size:22px;padding:5px 12px;border-radius:4px;white-space:nowrap}
+.chapa.alto{background:#c8140e;color:#fff3d9}.chapa.medio{background:#f0b429;color:#1d1208}.chapa.bien{background:#2c6b3c;color:#fff3d9}
+.acc2{margin-top:12px;gap:8px}
+.ests{display:flex;flex-direction:column;gap:6px;padding:4px 0 6px}
+.ronda .ests p{display:block}
+.ests button{min-height:48px;text-align:left;padding:8px 14px;font-weight:600;border-radius:4px;box-shadow:inset 0 0 0 2px var(--bronce)}
+.ests [aria-pressed=true]{background:#2c6b3c;color:#fff3d9;box-shadow:none}.ests .mal{color:var(--rojo);box-shadow:inset 0 0 0 2px var(--rojo)}
+.base{position:sticky;bottom:0;background:var(--papel);border-top:2px solid var(--bronce);margin:14px -20px calc(-20px - env(safe-area-inset-bottom));padding:12px 20px calc(14px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px}
+@media(min-width:960px){.conmesa dialog{margin:0 0 0 auto;width:400px;height:100dvh;max-height:none;animation:none}.conmesa dialog::backdrop{background:none}.conmesa dialog .pap{min-height:100%;display:flex;flex-direction:column}.conmesa .base{margin-top:auto}.conmesa .zona{margin-right:400px}.conmesa .m{font-size:14px;gap:2px}.conmesa .m .nm{font-size:17px}.conmesa .m .mi{font-size:30px}.conmesa .m .mi small{font-size:14px}}
+.m .mi{white-space:nowrap}.base .btn:not(.sec){background:var(--tinta)}
+
 /* QR: cuatro tarjetas por hoja */
 .qrs{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:22px;margin-top:22px}
 .qrc{display:flex;flex-direction:column;gap:8px;align-items:center}

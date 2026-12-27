@@ -18,7 +18,13 @@ function cartaInicial() {
 function indexar(carta) { PROD = {}; carta.forEach(c => c.productos.forEach(p => PROD[p.id] = { ...p, lugar: c.lugar, cat: c.id })); }
 const opsHay = p => p.ops.filter(o => o.hay).map(o => o.n);
 const seVende = p => p.hay && (!p.ops.length || opsHay(p).length > 0);
-const PASOS = { nuevo: 'Recibido', preparando: 'En preparación', entregado: 'Entregado' };
+/* Lo que ve el cliente y lo que maneja el local. La alerta solo termina al entregar o anular. */
+const PASOS = { nuevo: 'Recibido', preparando: 'En preparación', lista: 'Listo', entregado: 'Entregado' };
+const ESTADOS = { nuevo: 'Sin informar', informada: 'Informada', preparando: 'En proceso', lista: 'Lista para llevar', entregado: 'Entregada', anulado: 'Anulada' };
+const FLUJO = ['nuevo', 'informada', 'preparando', 'lista', 'entregado'];
+const MARCAR = { informada: 'Marcar informada', preparando: 'Marcar en proceso', lista: 'Marcar lista', entregado: 'Marcar entregada' };
+const siguiente = e => FLUJO[FLUJO.indexOf(e) + 1];
+const paraCliente = e => e === 'informada' ? 'nuevo' : e;
 const embebido = new URLSearchParams(location.search).has('marco');
 
 /* ---------- datos ---------- */
@@ -32,13 +38,13 @@ function ejemplo() {
   p(2, 38, 'entregado', [item('p01', 1), item('p13', 3)], 25);
   p(2, 6.2, 'preparando', [item('p13', 2), item('p08', 1)]);
   p(3, 9.6, 'preparando', [item('p04', 1), item('p17', 2)]);
-  p(4, 14.3, 'preparando', [item('p02', 2, '', 'uno sin mayo'), item('p12', 1, 'Coca-Cola'), item('p34', 1)]);
+  p(4, 14.3, 'informada', [item('p02', 2, '', 'uno sin mayo'), item('p12', 1, 'Coca-Cola'), item('p34', 1)]);
   p(5, 52, 'entregado', [item('p21', 2), item('p05', 1)], 43);
   p(8, 3.1, 'preparando', [item('p26', 2), item('p07', 1)]);
   p(9, 21.4, 'preparando', [item('p07', 1), item('p29', 2, 'Aperol + tónica')]);
   p(11, 1.2, 'nuevo', [item('p15', 4), item('p06', 1)]);
-  p(14, 12.5, 'preparando', [item('p01', 1), item('p13', 4)]);
-  p(16, 2.4, 'preparando', [item('p11', 3), item('p12', 3, 'Sprite')]);
+  p(14, 12.5, 'lista', [item('p01', 1), item('p13', 4)]);
+  p(16, 2.4, 'informada', [item('p11', 3), item('p12', 3, 'Sprite')]);
   p(19, 7.3, 'preparando', [item('p32', 2), item('p05', 1)]);
   p(22, 0.5, 'nuevo', [item('p24', 1, 'Margarita simple'), item('p13', 1)]);
   p(23, 31, 'entregado', [item('p03', 2), item('p16', 2)], 19);
@@ -58,7 +64,7 @@ const suma = items => items.reduce((s, i) => s + i.precio * i.cant, 0);
 const totalMesa = m => vivos(m).reduce((s, p) => s + suma(p.items), 0);
 const espera = t => { const n = Math.max(0, Math.floor((Date.now() - t) / MIN)); return n < 1 ? 'recién' : n + ' min'; };
 const minutos = t => Math.max(0, Math.floor((Date.now() - t) / MIN));
-const pendientes = m => m.pedidos.filter(p => p.estado === 'nuevo' || p.estado === 'preparando');
+const pendientes = m => m.pedidos.filter(p => p.estado !== 'entregado' && p.estado !== 'anulado');
 const NIVEL = { alto: 'Atrasada', medio: 'Atención', bien: 'A tiempo', servida: 'Servida', libre: 'Libre' };
 /* El reloj de una mesa parte con su pedido más antiguo sin entregar. */
 function situacion(d, m, filtro = 'todo') {
@@ -102,7 +108,7 @@ function vCliente(d) {
   : `<h1 class="preg">¿Qué quieres pedir?</h1><nav class="menu" aria-label="Carta">${d.carta.filter(k => k.productos.length).map(k => `<a href="#/mesa/${n}/${k.id}"><span>${esc(k.nombre)}<small>${k.productos.length === 1 ? '1 opción' : k.productos.length + ' opciones'}</small></span><b aria-hidden="true">›</b></a>`).join('')}</nav>
   <button class="btn sec ancho otra" data-a="llamar" ${d.mesas[n].llama ? 'disabled' : ''}>${d.mesas[n].llama ? 'Ya avisamos, van a tu mesa' : 'Llamar a quien atiende'}</button>`;
   return `<div class="cli"><header class="cab"><img src="img/logo.webp" width="900" height="199" alt="Entre Cristales Restobar"><span class="mesa">Mesa ${n}</span></header>
-  ${ult ? `<button class="estado" data-a="pedidos"><span><b>${PASOS[ult.estado]}</b>Pediste a las ${reloj(ult.hora)}</span><i>Ver mi cuenta</i></button>` : ''}
+  ${ult ? `<button class="estado" data-a="pedidos"><span><b>${PASOS[paraCliente(ult.estado)]}</b>Pediste a las ${reloj(ult.hora)}</span><i>Ver mi cuenta</i></button>` : ''}
   ${cuerpo}
   <p class="pie">La cuenta y la propina se ven con quien te atiende.<br>Venta de alcohol solo a mayores de 18 años.${embebido ? '' : '<br><a class="lnk" href="#/">Volver al inicio de la maqueta</a>'}</p></div>
   ${c ? `<div class="carro"><button class="btn" data-a="carro"><span>Ver mi pedido (${c})</span><span>${pesos(suma(carro()))}</span></button></div>` : ''}`;
@@ -132,7 +138,7 @@ function vResumen(d) {
 function vMapa(d) {
   return `<div class="mapa">${mesasDe(d).map(({ n, m, s }) => {
     const nu = s.pen.some(p => p.estado === 'nuevo');
-    return `<button class="m ${s.nivel}" data-a="mesa" data-x="${n}"><span class="nm">Mesa ${n}</span>${s.p ? `<span class="mi">${s.min}<small> min</small></span><span class="hr">Pidió ${reloj(s.p.hora)}</span>` : `<span class="li">${NIVEL[s.nivel]}</span>`}${m.llama ? '<span class="et2 lla">Te llama</span>' : nu ? '<span class="et2">Sin aceptar</span>' : s.p ? `<span class="ni">${NIVEL[s.nivel]}</span>` : ''}</button>`;
+    return `<button class="m ${s.nivel}" data-a="mesa" data-x="${n}"><span class="nm">Mesa ${n}</span>${s.p ? `<span class="mi">${s.min}<small> min</small></span><span class="hr">Pidió ${reloj(s.p.hora)}</span>` : `<span class="li">${NIVEL[s.nivel]}</span>`}${m.llama ? '<span class="et2 lla">Te llama</span>' : nu ? '<span class="et2">Sin informar</span>' : s.p ? `<span class="ni">${s.p.estado === 'lista' ? 'Lista' : ESTADOS[s.p.estado]}</span>` : ''}</button>`;
   }).join('')}</div>`;
 }
 function vLista(d) {
@@ -140,9 +146,9 @@ function vLista(d) {
   if (!ms.length) return '<p style="padding:20px 0">Nadie está esperando.</p>';
   return `<div class="mesas">${ms.map(({ n, m, s }) => `<article class="tk ${s.nivel}"><header><h2>Mesa ${n}</h2><span>${s.p ? s.min + ' min' : NIVEL[s.nivel]}</span></header>
     ${m.llama ? `<button class="llama" data-a="atendida" data-x="${n}">Te llama. Marcar como visto</button>` : ''}
-    ${s.pen.map(p => `<div class="ped"><p>Pidió a las ${reloj(p.hora)}, hace ${minutos(p.hora)} min</p><ul>${p.items.filter(i => ui.filtro === 'todo' || i.lugar === ui.filtro).map(i => `<li><b>${i.cant}</b> ${esc(i.nombre)}${detalle(i) ? `<small>${detalle(i)}</small>` : ''}</li>`).join('')}</ul>
-    <button class="btn ${p.estado === 'nuevo' ? '' : 'sec'} ancho" data-a="avanza" data-x="${n}|${p.id}">${p.estado === 'nuevo' ? 'Aceptar pedido' : 'Marcar entregado'}</button></div>`).join('')}
-    <button class="lnk" data-a="mesa" data-x="${n}">Ver cuenta de la mesa</button></article>`).join('')}</div>`;
+    ${s.pen.map(p => `<div class="ped"><p>Pidió a las ${reloj(p.hora)}, hace ${minutos(p.hora)} min</p><p class="dem">${ESTADOS[p.estado]}</p><ul>${p.items.filter(i => ui.filtro === 'todo' || i.lugar === ui.filtro).map(i => `<li><b>${i.cant}</b> ${esc(i.nombre)}${detalle(i) ? `<small>${detalle(i)}</small>` : ''}</li>`).join('')}</ul>
+    <button class="btn ${p.estado === 'nuevo' ? '' : 'sec'} ancho" data-a="estado" data-x="${n}|${p.id}|${siguiente(p.estado)}">${MARCAR[siguiente(p.estado)]}</button></div>`).join('')}
+    <button class="lnk" data-a="mesa" data-x="${n}">Ver todas las opciones</button></article>`).join('')}</div>`;
 }
 function vAlertas(d) {
   const L = d.limites;
@@ -209,18 +215,38 @@ const HOJAS = {
   pedidos(d) {
     const m = d.mesas[mesaActual()], orden = Object.keys(PASOS);
     const ped = vivos(m).slice().reverse();
-    return tit('Mi cuenta') + `<p class="nota">Mesa ${mesaActual()}</p>` + (ped.length ? ped.map(p => `<div class="ronda"><p><span>Pediste a las ${reloj(p.hora)}${p.estado === 'entregado' ? '' : ', hace ' + minutos(p.hora) + ' min'}</span><span>${pesos(suma(p.items))}</span></p><ol class="pasos">${orden.map((o, i) => `<li class="${i <= orden.indexOf(p.estado) ? 'ok' : ''}">${PASOS[o]}</li>`).join('')}</ol>${lineas(p)}</div>`).join('') + `<div class="total"><span>Total</span><span>${pesos(totalMesa(m))}</span></div>` : '<p>Esta mesa no tiene pedidos.</p>') + `
+    return tit('Mi cuenta') + `<p class="nota">Mesa ${mesaActual()}</p>` + (ped.length ? ped.map(p => `<div class="ronda"><p><span>Pediste a las ${reloj(p.hora)}${p.estado === 'entregado' ? '' : ', hace ' + minutos(p.hora) + ' min'}</span><span>${pesos(suma(p.items))}</span></p><ol class="pasos">${orden.map((o, i) => `<li class="${i <= orden.indexOf(paraCliente(p.estado)) ? 'ok' : ''}">${PASOS[o]}</li>`).join('')}</ol>${lineas(p)}</div>`).join('') + `<div class="total"><span>Total</span><span>${pesos(totalMesa(m))}</span></div>` : '<p>Esta mesa no tiene pedidos.</p>') + `
     <button class="btn sec ancho" data-a="llamar" ${m.llama ? 'disabled' : ''}>${m.llama ? 'Ya avisamos, van a tu mesa' : 'Llamar a quien atiende'}</button>
     ${embebido ? '' : '<p style="text-align:center;margin-top:10px"><a class="lnk" href="#/panel">Maqueta: ver cómo llega al panel</a></p>'}`;
   },
   mesa(d) {
-    const n = ui.mesa, m = d.mesas[n], pend = vivos(m).some(p => p.estado !== 'entregado');
-    return tit('Mesa ' + n) + (m.llama ? `<button class="llama" data-a="atendida" data-x="${n}">Te llama. Marcar como visto</button>` : '') + (m.pedidos.length ? m.pedidos.slice().sort((a, b) => (a.estado === 'entregado') - (b.estado === 'entregado') || a.hora - b.hora).map(p => `<div class="ronda ${p.estado === 'anulado' ? 'anu' : ''}"><p><span>Pidió a las ${reloj(p.hora)}</span><span>${pesos(suma(p.items))}</span></p><p class="dem ${p.estado}">${p.estado === 'anulado' ? 'Anulado' : p.estado === 'entregado' ? `Entregado en ${Math.floor((p.fin - p.hora) / MIN)} min` : `${p.estado === 'nuevo' ? 'Sin aceptar' : 'En preparación'}, lleva ${minutos(p.hora)} min`}</p>${lineas(p)}
-    ${p.estado === 'nuevo' || p.estado === 'preparando' ? `<div class="fila"><button class="btn" data-a="avanza" data-x="${n}|${p.id}">${p.estado === 'nuevo' ? 'Aceptar pedido' : 'Marcar entregado'}</button><button class="lnk" data-a="anular" data-x="${n}|${p.id}">${ui.seguro === p.id ? 'Toca otra vez para anular' : 'Anular'}</button></div>` : ''}</div>`).join('') + `
-    <div class="total"><span>Total a cobrar</span><span>${pesos(totalMesa(m))}</span></div>${pend ? '<p class="nota">Quedan pedidos sin entregar.</p>' : ''}
-    <button class="btn sec ancho" data-a="cerrarmesa" data-x="${n}">${ui.seguro === 'm' + n ? 'Toca otra vez para confirmar' : 'Cerrar mesa'}</button>` : '<p class="nota">Mesa libre, sin pedidos.</p>');
+    const n = ui.mesa, m = d.mesas[n], s = situacion(d, m), pend = pendientes(m).length, sig = otraMesa(d, n);
+    const activo = s.nivel === 'alto' || s.nivel === 'medio';
+    return `<div class="tit"><h2>Mesa ${n}</h2>${s.p ? `<span class="chapa ${s.nivel}">${s.min} min</span>` : ''}<button type="button" class="cerrar" data-a="cerrar" aria-label="Volver al mapa">×</button></div>`
+    + (activo ? '<p class="nota">La alerta sigue activa hasta que marques la comanda como entregada.</p>' : '')
+    + (m.llama ? `<button class="llama" data-a="atendida" data-x="${n}">Te llama. Marcar como visto</button>` : '')
+    + (m.pedidos.length ? m.pedidos.slice().sort((a, b) => FIN(a) - FIN(b) || a.hora - b.hora).map(p => ronda(n, p)).join('') + `
+    <div class="total"><span>Total de la mesa</span><span>${pesos(totalMesa(m))}</span></div>
+    <button class="lnk" data-a="cerrarmesa" data-x="${n}">${ui.seguro === 'm' + n ? 'Toca otra vez: se borra la cuenta' : 'Ya pagaron: dejar la mesa libre'}</button>${pend ? `<p class="nota">${pend === 1 ? 'Queda 1 comanda' : `Quedan ${pend} comandas`} sin entregar.</p>` : ''}` : '<p class="nota">Mesa libre, sin comandas.</p>')
+    + `<div class="base">${sig ? `<button class="btn ancho" data-a="mesa" data-x="${sig.n}">Ver siguiente: Mesa ${sig.n}${sig.s.p ? ', ' + sig.s.min + ' min' : ' te llama'}</button>` : ''}<button class="btn sec ancho" data-a="cerrar">Volver al mapa</button></div>`;
   }
 };
+const FIN = p => p.estado === 'entregado' || p.estado === 'anulado';
+/* Recorre las mesas pendientes desde la que más espera, y al final vuelve a empezar. */
+function otraMesa(d, n) {
+  const c = Object.entries(d.mesas).map(([n, m]) => ({ n, m, s: situacion(d, m) })).filter(x => x.s.p || x.m.llama).sort((a, b) => (a.s.p?.hora ?? a.m.llama) - (b.s.p?.hora ?? b.m.llama));
+  const o = c[(c.findIndex(x => x.n === String(n)) + 1) % c.length];
+  return o && o.n !== String(n) ? o : null;
+}
+function ronda(n, p) {
+  const fin = FIN(p), abre = ui.abre === p.id, sig = siguiente(p.estado), h = p.marcas || {};
+  const pasos = FLUJO.filter(e => h[e]).map(e => `${ESTADOS[e]} ${reloj(h[e])}`).join(', ');
+  return `<div class="ronda ${p.estado === 'anulado' ? 'anu' : ''}"><p><span>Pidió a las ${reloj(p.hora)}</span><span>${pesos(suma(p.items))}</span></p>
+  <p class="dem ${p.estado}">${p.estado === 'entregado' ? `Entregada en ${Math.floor((p.fin - p.hora) / MIN)} min` : p.estado === 'anulado' ? 'Anulada' : `${ESTADOS[p.estado]}, lleva ${minutos(p.hora)} min`}</p>${pasos ? `<small class="nota">${pasos}</small>` : ''}${lineas(p)}
+  <div class="pila acc2">${fin ? '' : `<button class="btn ancho" data-a="estado" data-x="${n}|${p.id}|${sig}">${MARCAR[sig]}</button>`}
+  <button class="btn sec ancho" data-a="abre" data-x="${p.id}" aria-expanded="${abre}">${abre ? 'Ocultar opciones' : fin ? 'Corregir estado' : 'Más opciones'}</button>
+  ${abre ? `<div class="ests"><p>Estado de la comanda</p>${FLUJO.map(e => `<button data-a="estado" data-x="${n}|${p.id}|${e}" aria-pressed="${p.estado === e}">${ESTADOS[e]}</button>`).join('')}${fin ? '' : `<button data-a="repetir" data-x="${n}|${p.id}">Avisar con voz ahora</button><button class="mal" data-a="anular" data-x="${n}|${p.id}">${ui.seguro === p.id ? 'Toca otra vez para anular' : 'Anular comanda'}</button>`}</div>` : ''}</div></div>`;
+}
 const tit = t => `<div class="tit"><h2>${esc(t)}</h2><button type="button" class="cerrar" data-a="cerrar" aria-label="Cerrar">×</button></div>`;
 const cant = (q, x, n) => `<div class="cant"><button type="button" data-a="menos" data-x="${q}|${x}" aria-label="Quitar uno">−</button><b>${n}</b><button type="button" data-a="masuno" data-x="${q}|${x}" aria-label="Agregar uno">+</button></div>`;
 const lineas = p => p.items.map(i => `<div>${i.cant} ${esc(i.nombre)}${detalle(i) ? `<small class="nota" style="display:block;margin:0">${detalle(i)}</small>` : ''}</div>`).join('');
@@ -229,6 +255,7 @@ const lineas = p => p.items.map(i => `<div>${i.cant} ${esc(i.nombre)}${detalle(i
 let hojaPrevia = '', htmlPrevio = '', rutaPrevia = null;
 const recordar = z => { const a = document.activeElement; return z.contains(a) && a.dataset?.a ? `[data-a="${a.dataset.a}"][data-x="${a.dataset.x ?? ''}"]` : null; };
 function pintarHoja() {
+  document.body.classList.toggle('conmesa', ui.vista === 'mesa');
   if (!ui.vista) { if (hoja.open) hoja.close(); return; }
   const html = `<div class="pap">${HOJAS[ui.vista](leer())}</div>`;
   if (hoja.open && html === hojaPrevia) return;
@@ -267,7 +294,7 @@ function hablar(t) {
 }
 /* Lo ya anunciado: por pedido, el último aviso dado; por mesa, la última llamada. */
 const dicho = {}, vistos = new Set(), llamadas = {};
-const frase = (n, min) => `Atención. La mesa ${n} lleva ${min} minutos esperando.`;
+const frase = (n, min, e) => `Atención. La mesa ${n} lleva ${min} ${min === 1 ? 'minuto' : 'minutos'} esperando.${e ? ' Comanda ' + ESTADOS[e].toLowerCase() + '.' : ''}`;
 function vigilar(callado = false) {
   const d = leer();
   for (const [n, m] of Object.entries(d.mesas)) {
@@ -277,7 +304,7 @@ function vigilar(callado = false) {
       const pasado = minutos(p.hora) - d.limites.alto; if (pasado < 0) continue;
       const aviso = d.limites.alto + Math.floor(pasado / 5) * 5;
       if (dicho[p.id] === aviso) continue;
-      dicho[p.id] = aviso; if (!callado) hablar(frase(n, minutos(p.hora)));
+      dicho[p.id] = aviso; if (!callado) hablar(frase(n, minutos(p.hora), p.estado));
     }
   }
 }
@@ -308,7 +335,7 @@ const ACC = {
     else {
       vigilar(true);
       const tarde = mesasDe(leer()).filter(x => x.s.nivel === 'alto').sort((a, b) => b.s.min - a.s.min);
-      hablar('Alertas activadas. ' + tarde.map(x => frase(x.n, x.s.min)).join(' '));
+      hablar('Alertas activadas. ' + tarde.map(x => frase(x.n, x.s.min, x.s.p.estado)).join(' '));
     }
     pintar();
   },
@@ -316,7 +343,7 @@ const ACC = {
   producto(x) { ui.forma = { id: x, cant: 1 }; ui.vista = 'producto'; pintarHoja(); },
   carro() { ui.vista = 'carro'; pintarHoja(); },
   pedidos() { ui.vista = 'pedidos'; pintarHoja(); },
-  mesa(x) { ui.mesa = x; ui.seguro = null; ui.vista = 'mesa'; pintarHoja(); },
+  mesa(x) { ui.mesa = x; ui.seguro = null; ui.abre = null; hoja.scrollTop = 0; ui.vista = 'mesa'; pintarHoja(); },
   cerrar() { ui.vista = null; pintarHoja(); },
   menos(x) { mover(x, -1); }, masuno(x) { mover(x, 1); },
   enviar() {
@@ -332,9 +359,22 @@ const ACC = {
   },
   llamar() { cambiar(d => d.mesas[mesaActual()].llama = Date.now()); },
   atendida(x) { cambiar(d => d.mesas[x].llama = 0); },
-  avanza(x) { const [n, id] = x.split('|'); cambiar(d => { const p = d.mesas[n].pedidos.find(p => p.id === id); if (!p) return; if (p.estado === 'nuevo') p.estado = 'preparando'; else if (p.estado === 'preparando') { p.estado = 'entregado'; p.fin = Date.now(); d.tiempos.push(Math.floor((p.fin - p.hora) / MIN)); } }); },
+  estado(x) {
+    const [n, id, e] = x.split('|'); let ok = false; ui.abre = null; ui.seguro = null;
+    cambiar(d => {
+      const p = d.mesas[n].pedidos.find(p => p.id === id); if (!p || p.estado === e) return;
+      if (p.estado === 'entregado') { const i = d.tiempos.lastIndexOf(Math.floor((p.fin - p.hora) / MIN)); if (i >= 0) d.tiempos.splice(i, 1); p.fin = 0; }
+      p.marcas ??= {}; FLUJO.slice(FLUJO.indexOf(e)).forEach(k => delete p.marcas[k]);
+      if (e !== 'nuevo') p.marcas[e] = Date.now();
+      p.estado = e; ok = true;
+      if (e === 'entregado') { p.fin = Date.now(); d.tiempos.push(Math.floor((p.fin - p.hora) / MIN)); }
+    });
+    if (ok) avisar(`Mesa ${n}: ${ESTADOS[e].toLowerCase()}`);
+  },
+  abre(x) { ui.abre = ui.abre === x ? null : x; ui.seguro = null; pintarHoja(); },
+  repetir(x) { const [n, id] = x.split('|'), p = leer().mesas[n].pedidos.find(p => p.id === id); if (p) hablar(frase(n, minutos(p.hora), p.estado)); },
   anular(x) { const [n, id] = x.split('|'); if (seguro(id)) cambiar(d => { const p = d.mesas[n].pedidos.find(p => p.id === id); if (p) p.estado = 'anulado'; }); },
-  cerrarmesa(x) { if (seguro('m' + x)) { ui.vista = null; cambiar(d => d.mesas[x] = { pedidos: [], llama: 0 }); avisar('Mesa ' + x + ' cerrada'); } },
+  cerrarmesa(x) { if (seguro('m' + x)) { ui.vista = null; cambiar(d => d.mesas[x] = { pedidos: [], llama: 0 }); avisar('Mesa ' + x + ' libre'); } },
   tab(x) { ui.tab = x; ui.vista = null; pintar(); scrollTo(0, 0); }, filtro(x) { ui.filtro = x; ui.vista = null; if (ui.tab !== 'lista') ui.tab = 'mapa'; pintar(); },
   reiniciar() { if (seguro('rei')) { cambiar(d => Object.assign(d, ejemplo())); avisar('Datos de ejemplo cargados'); } },
   imprimir(x) { document.body.classList.toggle('una', !!x); $('.qrc.sola')?.classList.remove('sola'); if (x) $('#qr' + x).parentNode.classList.add('sola'); print(); },
@@ -359,7 +399,12 @@ function mover(x, v) {
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]');
   if (b) { if (b.tagName === 'A') e.preventDefault(); if (!b.disabled) ACC[b.dataset.a](b.dataset.x); }
-  else if (e.target === hoja) ACC.cerrar();
+  else if (e.target === hoja) {
+    /* Con una mesa abierta, tocar otra en el mapa pasa directo a esa. */
+    const otra = ui.vista === 'mesa' && [...app.querySelectorAll('.m')].find(m => { const q = m.getBoundingClientRect(); return e.clientX >= q.left && e.clientX <= q.right && e.clientY >= q.top && e.clientY <= q.bottom; });
+    const q = hoja.getBoundingClientRect(), dentro = e.clientX >= q.left && e.clientX <= q.right && e.clientY >= q.top && e.clientY <= q.bottom;
+    if (dentro) return; if (otra) ACC.mesa(otra.dataset.x); else ACC.cerrar();
+  }
 });
 const FORMAS = {
   agregar(form) {
@@ -388,7 +433,7 @@ const FORMAS = {
   }
 };
 document.addEventListener('submit', e => { e.preventDefault(); FORMAS[e.target.dataset.f](e.target); });
-hoja.addEventListener('close', () => { ui.vista = null; document.body.append(aviso); });
+hoja.addEventListener('close', () => { ui.vista = null; document.body.classList.remove('conmesa'); document.body.append(aviso); });
 addEventListener('hashchange', pintar);
 addEventListener('storage', e => { if (e.key === CLAVE || e.key === null) { pintar(); if (ui.voz) vigilar(); } });
 setInterval(() => { if (document.hidden && !ui.voz) return; pintar(); if (ui.voz && ruta()[0] === 'panel') vigilar(); }, 1000);

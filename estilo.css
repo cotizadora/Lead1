@@ -235,3 +235,5 @@ fieldset{border:0;padding:0;margin:14px 0}legend,.et{font-weight:700;padding:0;m
 @media(max-width:359px){.m .nm{font-size:17px}.m .mi{font-size:31px}.m .ni{font-size:15px}.m .hr{font-size:14px}}
 .muchas li{padding:5px 0;font-size:20px}.muchas b{font-size:23px}.muchas em,.muchas mark{font-size:17px}
 .cats button{width:100%;text-align:left}.et2{font-size:16px;background:#120e09;color:#ffcf6b}
+#red{position:fixed;z-index:8;left:0;right:0;top:0;background:var(--rojo);color:#fff;font-weight:700;text-align:center;padding:10px 16px}
+body.sinred{padding-top:44px}

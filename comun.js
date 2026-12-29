@@ -1,9 +1,9 @@
 'use strict';
-/* Los pedidos se guardan en el navegador (localStorage) y se avisan
-   entre pestañas del mismo equipo. El piloto necesita una base de datos. */
+/* Pedidos, carta y contraseña viven en la base de datos (base-de-datos/esquema.sql).
+   El navegador solo guarda una copia para abrir rápido. */
 /* Carpeta raíz del sitio, para que el panel encuentre las imágenes desde admin/. */
 const RAIZ = document.documentElement.dataset.raiz || '';
-const CLAVE = 'entre-cristales-v4', CLAVE_ANTES = 'entre-cristales-v3', MESAS = 24, MIN = 60000;
+const CLAVE = 'entre-cristales-v5-' + (RAIZ ? 'panel' : 'carta'), MESAS = 24, MIN = 60000;
 const $ = s => document.querySelector(s);
 const app = $('#app'), hoja = $('#hoja'), aviso = $('#aviso');
 const esc = t => String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -32,25 +32,55 @@ const paraCliente = e => e === 'informada' ? 'nuevo' : e;
 let memoria = null;
 function item(id, cant, op = '', nota = '') { return { id, nombre: PROD[id].nombre, precio: PROD[id].precio, lugar: PROD[id].lugar, cant, op, nota }; }
 const mesasLibres = () => Object.fromEntries(Array.from({ length: MESAS }, (_, i) => [i + 1, { pedidos: [], llama: 0 }]));
-/* Parte con todas las mesas libres. Si venía de la versión anterior, conserva la carta y los ajustes. */
-function limpio() {
-  let antes = null;
-  try { antes = JSON.parse(localStorage.getItem(CLAVE_ANTES)); } catch (e) { }
-  return { mesas: mesasLibres(), carta: antes?.carta || cartaInicial(), limites: antes?.limites || { medio: 5, alto: 10 }, tiempos: [] };
-}
+const limpio = () => ({ mesas: mesasLibres(), carta: cartaInicial(), cartaVersion: null, version: null, limites: { medio: 5, alto: 10 }, prom: 0 });
 function leer() {
-  let d = null;
-  try { const s = localStorage.getItem(CLAVE); if (s) d = JSON.parse(s); } catch (e) { }
-  if (!d) { if (!memoria) guardar(limpio()); d = memoria; }
-  indexar(d.carta); return d;
+  if (!memoria) { try { memoria = JSON.parse(localStorage.getItem(CLAVE)); } catch (e) { } memoria ??= limpio(); }
+  indexar(memoria.carta); return memoria;
 }
-function guardar(d) { memoria = d; indexar(d.carta); try { localStorage.setItem(CLAVE, JSON.stringify(d)); } catch (e) { } }
-function cambiar(f) { const d = leer(); f(d); guardar(d); pintar(); }
+/* El cliente solo guarda la carta: los pedidos siempre se piden de nuevo. */
+function guardar(d) { memoria = d; try { localStorage.setItem(CLAVE, JSON.stringify(RAIZ ? d : { ...d, mesas: mesasLibres() })); } catch (e) { } }
+
+/* ---------- conexión ---------- */
+const LOCAL = /^(localhost|127\.)/.test(location.hostname);
+const SERVIDOR = LOCAL ? location.origin : 'https://korxxdrhnkmfeehghduf.supabase.co';
+/* Llave pública: solo permite llamar a las funciones que revisan cada dato. */
+const LLAVE = 'sb_publishable_m87NxEWBCpKdsezLmQzQkw_nd-HeyBm';
+let desfase = 0, orden = 0, recibido = 0, enCurso = 0, fallas = 0, cola = Promise.resolve();
+/* Hora del servidor, para que un teléfono con el reloj corrido no cambie los minutos. */
+const ahora = () => Date.now() + desfase;
+async function rpc(fn, datos) {
+  let r;
+  try { r = await fetch(`${SERVIDOR}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: LLAVE, 'Content-Type': 'application/json' }, body: JSON.stringify(datos), signal: AbortSignal.timeout(12000) }); }
+  catch (e) { throw new Error('red'); }
+  const t = await r.text(); let j = null; try { j = t ? JSON.parse(t) : null; } catch (e) { throw new Error('red'); }
+  if (!r.ok) throw new Error(j?.message === 'sesion' ? 'sesion' : 'red');
+  if (j?.ahora) { const a = j.ahora - Date.now(); if (Math.abs(a - desfase) > 1500) desfase = a; }
+  return j;
+}
+/* Guarda una respuesta con el estado, salvo que ya haya llegado otra más nueva. */
+function recibir(r, n) {
+  if (n < recibido) return; recibido = n;
+  const d = leer();
+  if (r.carta) { d.carta = r.carta; limpiarFotos(r.carta); }
+  if (r.carta_version !== undefined) d.cartaVersion = r.carta_version;
+  if (r.mesas) Object.assign(d, { mesas: r.mesas, version: r.version, limites: r.limites, prom: r.prom || 0 });
+  guardar(d);
+}
+function limpiarFotos(carta) {
+  const usa = JSON.stringify(carta);
+  try { Object.keys(localStorage).filter(k => k.startsWith(FOTO_LOCAL) && !usa.includes(`"${k.slice(FOTO_LOCAL.length)}"`)).forEach(k => localStorage.removeItem(k)); } catch (e) { }
+}
+/* Aviso fijo cuando se corta la conexión: nadie debe creer que está todo al día si no lo está. */
+function conexion(bien) {
+  fallas = bien ? 0 : fallas + 1;
+  const corte = fallas >= 2; if (document.body.classList.contains('sinred') === corte) return;
+  document.body.classList.toggle('sinred', corte); $('#red').hidden = !corte;
+}
 const vivos = m => m.pedidos.filter(p => p.estado !== 'anulado');
 const suma = items => items.reduce((s, i) => s + i.precio * i.cant, 0);
 const totalMesa = m => vivos(m).reduce((s, p) => s + suma(p.items), 0);
-const espera = t => { const n = Math.max(0, Math.floor((Date.now() - t) / MIN)); return n < 1 ? 'recién' : n + ' min'; };
-const minutos = t => Math.max(0, Math.floor((Date.now() - t) / MIN));
+const espera = t => { const n = Math.max(0, Math.floor((ahora() - t) / MIN)); return n < 1 ? 'recién' : n + ' min'; };
+const minutos = t => Math.max(0, Math.floor((ahora() - t) / MIN));
 const pendientes = m => m.pedidos.filter(p => p.estado !== 'entregado' && p.estado !== 'anulado');
 const NIVEL = { alto: 'Atrasada', medio: 'Atención', bien: 'A tiempo', servida: 'Servida', libre: 'Libre' };
 /* El reloj de una mesa parte con su pedido más antiguo sin entregar. */
@@ -67,11 +97,18 @@ const ui = { vista: null };
 const ruta = () => location.hash.replace(/^#\/?/, '').split('/');
 const detalle = i => [i.op, i.nota].filter(Boolean).map(esc).join('. ');
 
-/* Fotos: cada producto trae la suya en img/p/. Si el local sube otra, queda guardada aparte en el equipo. */
-const FOTO_LOCAL = 'entre-cristales-foto-';
+/* Fotos: cada producto trae la suya en img/p/. Si el local sube otra, se baja una vez y queda guardada en el equipo. */
+const FOTO_LOCAL = 'entre-cristales-foto-', fotos = {};
+function guardarFotoLocal(k, f) { fotos[k] = f; try { localStorage.setItem(FOTO_LOCAL + k, f); } catch (e) { } }
+function bajarFoto(k) {
+  try { const f = localStorage.getItem(FOTO_LOCAL + k); if (f) return fotos[k] = f; } catch (e) { }
+  fotos[k] = '';
+  rpc('ver_foto', { p_id: k }).then(f => { if (f) { guardarFotoLocal(k, f); pintar(); } }, () => setTimeout(() => delete fotos[k], 5000));
+  return '';
+}
 function foto(p) {
   if (p.foto === '') return '';
-  if (p.foto) { try { return localStorage.getItem(FOTO_LOCAL + p.foto) || ''; } catch (e) { return ''; } }
+  if (p.foto) return fotos[p.foto] ?? bajarFoto(p.foto);
   return /^p\d\d$/.test(p.id) ? `${RAIZ}img/p/${p.id}.webp` : '';
 }
 const mini = (p, clase = 'mini') => { const f = foto(p); return f ? `<img class="${clase}" src="${esc(f)}" width="480" height="480" alt="" loading="lazy" decoding="async">` : `<span class="${clase} sinfoto" aria-hidden="true"></span>`; };
@@ -131,4 +168,3 @@ document.addEventListener('click', e => {
 document.addEventListener('submit', e => { e.preventDefault(); FORMAS[e.target.dataset.f](e.target); });
 hoja.addEventListener('close', () => { ui.vista = null; document.body.classList.remove('conmesa'); document.body.append(aviso); });
 addEventListener('hashchange', pintar);
-addEventListener('storage', e => { if (e.key === CLAVE || e.key === null) pintar(); });

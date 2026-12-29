@@ -47,7 +47,7 @@ Object.assign(HOJAS, {
     const c = carro();
     if (!c.length) return tit('Tu pedido') + '<p class="nota">Todavía no agregas nada. Vuelve a la carta y toca + en lo que quieras.</p>';
     return tit('Tu pedido') + `<p class="nota">Mesa ${mesaActual()}</p>${c.map((i, x) => `<div class="it"><div><b>${esc(i.nombre)}</b><small>${detalle(i)}</small><span class="precio">${pesos(i.precio * i.cant)}</span></div>${cant('item', x, i.cant)}</div>`).join('')}
-    <div class="total"><span>Total</span><span>${pesos(suma(c))}</span></div><p class="nota">No pagas ahora. La cuenta y la propina se ven con quien te atiende.</p><button class="btn ancho" data-a="enviar">Enviar pedido</button>`;
+    <div class="total"><span>Total</span><span>${pesos(suma(c))}</span></div><p class="nota">No pagas ahora. La cuenta y la propina se ven con quien te atiende.</p><button class="btn ancho" data-a="enviar" ${ui.enviando ? 'disabled' : ''}>${ui.enviando ? 'Enviando…' : 'Enviar pedido'}</button>`;
   },
   pedidos(d) {
     const m = d.mesas[mesaActual()], orden = Object.keys(PASOS);
@@ -63,31 +63,56 @@ function meter(it) {
   if (ya) ya.cant += it.cant; else c.push(it);
 }
 function nuevoItem(id, n, op = '', nota = '') { return { ...item(id, n, op, nota), precio: PROD[id].precio }; }
+const envios = {};
+/* Saca lo agotado y corrige precios. Responde si el pedido quedó listo para enviar. */
+function revisarCarro(n) {
+  leer(); const items = carros[n] || [];
+  const vale = i => { const p = PROD[i.id]; return p && seVende(p) && (!p.ops.length || opsHay(p).includes(i.op)); };
+  const falta = items.filter(i => !vale(i));
+  if (falta.length) { carros[n] = items.filter(vale); pintar(); avisar('Se agotó y lo quitamos: ' + falta.map(i => i.nombre).join(', ')); return false; }
+  if (items.some(i => i.precio !== PROD[i.id].precio)) { items.forEach(i => i.precio = PROD[i.id].precio); pintar(); avisar('Cambió un precio. Revisa el total y envía de nuevo'); return false; }
+  return true;
+}
 Object.assign(ACC, {
   producto(x) { ui.forma = { id: x, cant: 1 }; ui.vista = 'producto'; pintarHoja(); },
   carro() { ui.vista = 'carro'; pintarHoja(); },
   pedidos() { ui.vista = 'pedidos'; pintarHoja(); },
-  enviar() {
-    const n = mesaActual(), items = carro(); if (!items.length) return;
-    leer();
-    const vale = i => { const p = PROD[i.id]; return p && seVende(p) && (!p.ops.length || opsHay(p).includes(i.op)); };
-    const falta = items.filter(i => !vale(i));
-    if (falta.length) { carros[n] = items.filter(vale); pintar(); return avisar('Se agotó y lo quitamos: ' + falta.map(i => i.nombre).join(', ')); }
-    if (items.some(i => i.precio !== PROD[i.id].precio)) { items.forEach(i => i.precio = PROD[i.id].precio); pintar(); return avisar('Cambió un precio. Revisa el total y envía de nuevo'); }
-    carros[n] = []; ui.vista = 'pedidos';
-    cambiar(d => d.mesas[n].pedidos.push({ id: Date.now().toString(36), hora: Date.now(), estado: 'nuevo', items }));
-    hoja.scrollTop = 0; avisar('Pedido enviado');
+  async enviar() {
+    const n = mesaActual(), items = carro(); if (!items.length || ui.enviando) return;
+    if (!revisarCarro(n)) return;
+    /* El mismo pedido lleva siempre el mismo número: si se reintenta, el local lo recibe una sola vez. */
+    const e = envios[n] ??= { id: crypto.randomUUID() }; e.firma = JSON.stringify(items);
+    ui.enviando = true; enCurso++; pintar();
+    let r = null; const o = ++orden;
+    try { r = await rpc('pedir', { p_mesa: n, p_id: e.id, p_items: items.map(i => ({ id: i.id, cant: i.cant, op: i.op, nota: i.nota })), p_total: suma(items) }); } catch (x) { }
+    ui.enviando = false; enCurso--;
+    if (r?.pedidos) {
+      carros[n] = []; delete envios[n]; llega(n, r, o); conexion(true);
+      if (ui.vista === 'carro') { ui.vista = 'pedidos'; hoja.scrollTop = 0; } pintar(); return avisar('Pedido enviado');
+    }
+    pintar();
+    if (!r) return avisar('No se envió. Revisa tu internet y toca Enviar de nuevo');
+    if (r.error === 'mucho') return avisar('Hay muchos pedidos esperando. Avísale a quien te atiende');
+    /* Algo cambió en la carta: se trae la nueva y se muestra qué pasó. */
+    leer().cartaVersion = null; await consultar(); if (revisarCarro(n)) avisar('La carta cambió. Revisa tu pedido y envía de nuevo');
   },
-  llamar() { cambiar(d => d.mesas[mesaActual()].llama = Date.now()); }
+  async llamar() {
+    const n = mesaActual(), m = leer().mesas[n]; m.llama = ahora(); pintar();
+    enCurso++;
+    try { const o = ++orden; llega(n, await rpc('llamar', { p_mesa: n }), o); } catch (e) { leer().mesas[n].llama = 0; avisar('No pudimos avisar. Revisa tu internet y prueba de nuevo'); }
+    enCurso--; pintar();
+  }
 });
 function mover(x, v) {
   const [q, i] = x.split('|');
   if (q === 'forma') { Object.assign(ui.forma, Object.fromEntries(new FormData(hoja.querySelector('form')))); ui.forma.cant = Math.min(20, Math.max(1, ui.forma.cant + v)); return pintarHoja(); }
+  if (ui.enviando) return;
   const c = carro(); c[i].cant = Math.min(20, c[i].cant + v); if (c[i].cant < 1) c.splice(i, 1); pintar();
 }
 Object.assign(FORMAS, {
   agregar(form) {
-    const f = new FormData(form), i = ui.forma; leer();
+    if (ui.enviando) return avisar('Espera un momento, estamos enviando tu pedido');
+    const f = new FormData(form), i = ui.forma; leer(); if (!PROD[i.id]) return pintarHoja();
     meter(nuevoItem(i.id, i.cant, (f.get('op') || '').trim(), (f.get('nota') || '').trim()));
     ui.vista = null; pintarHoja(); pintar(); avisar('Agregado: ' + PROD[i.id].nombre);
   },
@@ -120,5 +145,24 @@ $('#abrir').addEventListener('click', () => {
 });
 addEventListener('hashchange', mostrarPuerta);
 
+/* ---------- al día con el local ---------- */
+function llega(n, r, o) {
+  if (!r?.pedidos || o < recibido) return;
+  recibir(r, o);
+  leer().mesas[n] = { pedidos: r.pedidos, llama: r.llama };
+  /* Si el envío pareció fallar pero sí llegó, no se vuelve a pedir lo mismo. */
+  const e = envios[n];
+  if (e && !ui.enviando && r.pedidos.some(p => p.id === e.id)) { if (e.firma === JSON.stringify(carros[n])) { carros[n] = []; if (ui.vista === 'carro') ui.vista = 'pedidos'; avisar('Tu pedido sí llegó'); } delete envios[n]; }
+}
+let consultando = false;
+async function consultar() {
+  const n = mesaActual(); if (!n || consultando || enCurso || document.hidden) return;
+  consultando = true; const o = ++orden;
+  try { const r = await rpc('ver_mesa', { p_mesa: n, p_carta: leer().cartaVersion }); if (!enCurso) llega(n, r, o); conexion(true); pintar(); } catch (e) { conexion(false); }
+  consultando = false;
+}
+addEventListener('hashchange', consultar);
+document.addEventListener('visibilitychange', consultar);
+setInterval(consultar, 5000);
 setInterval(() => { if (!document.hidden) pintar(); }, 1000);
-pintar(); mostrarPuerta();
+pintar(); mostrarPuerta(); consultar();

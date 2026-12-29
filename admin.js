@@ -3,19 +3,63 @@
 Object.assign(ui, { filtro: 'todo', tab: 'mapa', forma: null, voz: false });
 
 /* ---------- acceso ----------
-   La clave no se guarda: solo su huella (PBKDF2). Por ahora vive en este equipo;
-   con base de datos debe revisarla el servidor, porque una página sola no puede proteger datos. */
-const INICIAL = { sal: '25e9b52512f3e7a20137d8e48c371da4', huella: 'efd6bb3a7780f921ddbe22954f5f6380502987dc0df7477fe4b3485a59957872' };
-const CLAVE_ADMIN = 'entre-cristales-acceso', SESION = 'entre-cristales-sesion';
-const acceso = () => { try { return JSON.parse(localStorage.getItem(CLAVE_ADMIN)) || INICIAL; } catch (e) { return INICIAL; } };
-const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
-async function huella(clave, sal) {
-  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(clave), 'PBKDF2', false, ['deriveBits']);
-  return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', iterations: 310000, salt: Uint8Array.from(sal.match(/../g), x => parseInt(x, 16)) }, k, 256));
+   La contraseña la revisa la base de datos. Aquí solo queda el pase que entrega al entrar. */
+const SESION = 'entre-cristales-sesion';
+const pase = () => sessionStorage.getItem(SESION) || localStorage.getItem(SESION);
+const dentro = () => !!pase();
+function abrirSesion(t, queda) { sessionStorage.setItem(SESION, t); if (queda) localStorage.setItem(SESION, t); }
+function cerrarSesion() {
+  sessionStorage.removeItem(SESION); localStorage.removeItem(SESION); localStorage.removeItem(CLAVE); memoria = null;
+  if (ui.voz) ACC.voz(); ui.vista = null; ui.tab = 'mapa'; pintar(); scrollTo(0, 0);
 }
-const claveBuena = async c => { const a = acceso(); return await huella(c, a.sal) === a.huella; };
-const dentro = () => (sessionStorage.getItem(SESION) || localStorage.getItem(SESION)) === acceso().huella;
-function abrirSesion(queda) { sessionStorage.setItem(SESION, acceso().huella); if (queda) localStorage.setItem(SESION, acceso().huella); }
+
+/* ---------- al día con la base ----------
+   Cada cambio se ve al tiro en pantalla y se manda en orden. Si no se pudo guardar, se avisa y se vuelve a lo real. */
+const pausa = ms => new Promise(r => setTimeout(r, ms));
+async function insistir(fn, datos) {
+  for (let i = 0; ; i++) try { return await rpc(fn, { p_token: pase(), ...datos }); } catch (e) { if (e.message === 'sesion' || i === 2) throw e; await pausa(800); }
+}
+function enCola(f) {
+  enCurso++;
+  const t = cola.then(f).then(() => { conexion(true); return true; }, e => {
+    if (e.message === 'sesion') { if (dentro()) { cerrarSesion(); avisar('La sesión terminó. Entra de nuevo'); } }
+    else { conexion(false); avisar('No se guardó. Revisa el internet y hazlo de nuevo'); Object.assign(leer(), { version: -1, cartaVersion: null }); }
+    return false;
+  }).then(bien => { enCurso--; pintar(); if (!bien) consultar(); return bien; });
+  cola = t; return t;
+}
+/* Si hay más cambios en la cola, se espera la respuesta del último para no mostrar uno anterior. */
+const adoptar = (r, o) => { if (enCurso === 1) recibir(r, o); };
+function cambiar(f, fn, datos) {
+  f(leer()); guardar(memoria); pintar();
+  return enCola(async () => { const o = ++orden; adoptar(await insistir(fn, { p_carta: leer().cartaVersion, ...datos }), o); });
+}
+/* La carta se guarda completa. Si otro equipo la cambió antes, el cambio se repite sobre la nueva. */
+const porGuardar = [];
+function cambiarCarta(f) {
+  porGuardar.push(f);
+  f(leer()); guardar(memoria); pintar();
+  return enCola(async () => {
+    for (let i = 0; i < 6; i++) {
+      const d = leer(), o = ++orden, r = await insistir('guardar_carta', { p_base: d.cartaVersion, p_carta: d.carta });
+      if (!r.error) { d.cartaVersion = r.carta_version; return adoptar(r, o); }
+      if (r.error !== 'cambio') break;
+      recibir(r, o); porGuardar.forEach(g => g(leer()));
+    }
+    throw new Error('red');
+  }).finally(() => porGuardar.splice(porGuardar.indexOf(f), 1));
+}
+let consultando = false;
+async function consultar() {
+  if (!dentro() || consultando || enCurso || (document.hidden && !ui.voz)) return;
+  consultando = true; const d = leer(), o = ++orden, primera = d.version === null;
+  try {
+    const r = await rpc('panel', { p_token: pase(), p_version: d.version, p_carta: d.cartaVersion });
+    if (!enCurso && dentro()) { if (r.mesas) recibir(r, o); if (primera && ui.voz) vigilar(true); }
+    conexion(true); pintar();
+  } catch (e) { if (e.message !== 'sesion') conexion(false); else if (dentro()) { cerrarSesion(); avisar('La sesión terminó. Entra de nuevo'); } }
+  consultando = false;
+}
 
 /* ---------- instalación ----------
    Solo se ofrece si el navegador confirma que se puede y que aún no está instalada. En iPhone
@@ -49,7 +93,7 @@ function vPanel(d) {
   const V = { mapa: vMapa, lista: vLista, carta: vCarta, alertas: vAlertas, qr: vQR, reinicio: vReinicio };
   return `<div class="pan"><aside class="noimp"><img src="${RAIZ}img/logo.webp" width="900" height="199" alt="Entre Cristales Restobar">${menuPanel()}</aside>
   <div class="zona"><header class="top noimp"><img src="${RAIZ}img/logo.webp" width="900" height="199" alt="Entre Cristales Restobar"><button class="btn sec" data-a="menu">Menú</button></header>
-  ${ui.tab === 'mapa' ? '' : `<h1 class="noimp">${TABS.find(t => t[0] === ui.tab)[1]}</h1>`}${ui.tab === 'mapa' || ui.tab === 'lista' ? vAvisos() : ''}${V[ui.tab](d)}</div></div>`;
+  ${ui.tab === 'mapa' ? '' : `<h1 class="noimp">${TABS.find(t => t[0] === ui.tab)[1]}</h1>`}${ui.tab === 'mapa' || ui.tab === 'lista' ? vAvisos() : ''}${d.version === null && ui.tab !== 'qr' ? '<p class="vacia">Cargando las mesas…</p>' : V[ui.tab](d)}</div></div>`;
 }
 
 const mesasDe = d => Object.entries(d.mesas).map(([n, m]) => ({ n, m, s: situacion(d, m, ui.filtro) }));
@@ -80,7 +124,7 @@ function vLista(d) {
     <button class="lnk" data-a="mesa" data-x="${n}">Abrir la mesa</button></article>`).join('')}</div>`;
 }
 function vAlertas(d) {
-  const L = d.limites, prom = d.tiempos.length ? Math.round(d.tiempos.reduce((a, b) => a + b) / d.tiempos.length) : 0;
+  const L = d.limites, prom = d.prom;
   return `<div class="ed aj"><section><h2><i class="punto medio"></i>Se pone amarilla a los</h2><div class="fila2">${cant('medio', '', L.medio)}<span>minutos</span></div></section>
   <section><h2><i class="punto alto"></i>Se pone roja a los</h2><div class="fila2">${cant('alto', '', L.alto)}<span>minutos</span></div><p>Desde ahí la voz avisa cada 5 minutos, hasta que marques entregada.</p></section>
   <section><h2>Avisos con voz: ${ui.voz ? 'encendidos' : 'apagados'}</h2><div class="fila2"><button class="btn ${ui.voz ? 'sec' : ''}" data-a="voz">${ui.voz ? 'Apagar la voz' : 'Encender la voz'}</button><button class="btn sec" data-a="probar">Probar</button></div></section>
@@ -88,7 +132,7 @@ function vAlertas(d) {
 }
 function vReinicio() {
   const b = (id, a, t, clase) => `<button class="btn ancho ${clase}" data-a="${a}">${ui.seguro === id ? 'Toca otra vez para confirmar' : t}</button>`;
-  return `<div class="ed aj"><section><h2>Dejar todas las mesas libres</h2><p>Borra pedidos, cuentas y llamados. Los productos quedan igual. Úsalo al empezar el turno.</p>${b('rm', 'reiniciarmesas', 'Reiniciar las mesas', '')}</section>
+  return `<div class="ed aj"><section><h2>Dejar todas las mesas libres</h2><p>Cierra los pedidos, cuentas y llamados de todas las mesas. Los productos quedan igual. Úsalo al empezar el turno.</p>${b('rm', 'reiniciarmesas', 'Reiniciar las mesas', '')}</section>
   <section><h2>Mostrar cómo funciona</h2><p>Llena las mesas con pedidos inventados para una presentación. Reemplaza los pedidos que haya.</p>${b('re', 'cargarejemplo', 'Cargar pedidos de ejemplo', 'sec')}</section>
   <section><h2>Volver a la carta original</h2><p>Borra los cambios que hiciste en productos, precios y fotos.</p>${b('rc', 'reiniciarcarta', 'Restaurar la carta', 'sec')}</section></div>`;
 }
@@ -96,7 +140,7 @@ function vReinicio() {
 /* Primero las categorías; al tocar una, sus productos. */
 function vCarta(d) {
   const k = d.carta.find(c => c.id === ui.cat);
-  if (!k) return `<div class="ed"><p>Toca una categoría para cambiar sus productos. El cliente ve los cambios de inmediato.</p><div class="menu cats">${d.carta.map(c => { const n = c.productos.length, no = c.productos.filter(p => !seVende(p)).length; return `<button data-a="cat" data-x="${c.id}"><span>${esc(c.nombre)}<small>${n === 1 ? '1 producto' : n + ' productos'}${no ? `, ${no === 1 ? '1 agotado' : no + ' agotados'}` : ''}</small></span><b aria-hidden="true">›</b></button>`; }).join('')}</div>
+  if (!k) return `<div class="ed"><p>Toca una categoría para cambiar sus productos. El cliente ve los cambios en unos segundos.</p><div class="menu cats">${d.carta.map(c => { const n = c.productos.length, no = c.productos.filter(p => !seVende(p)).length; return `<button data-a="cat" data-x="${c.id}"><span>${esc(c.nombre)}<small>${n === 1 ? '1 producto' : n + ' productos'}${no ? `, ${no === 1 ? '1 agotado' : no + ' agotados'}` : ''}</small></span><b aria-hidden="true">›</b></button>`; }).join('')}</div>
   <div class="grupo pila"><button class="btn sec ancho" data-a="nuevacat">Crear una categoría</button></div></div>`;
   return `<div class="ed"><button class="volver" data-a="cat" data-x=""><span aria-hidden="true">‹</span> Todas las categorías</button><div class="cat"><h2>${esc(k.nombre)}</h2><button class="lnk" data-a="editacat" data-x="${k.id}">Editar categoría</button></div>
   <p class="guia">Toca el producto para editarlo, o el botón de la derecha si se acabó.</p><ul class="lista">${k.productos.map(p => {
@@ -153,7 +197,7 @@ Object.assign(HOJAS, {
   },
   clave() {
     return tit('Cambiar contraseña') + `<form data-f="nuevaclave" novalidate><input type="text" name="usuario" value="administrador" autocomplete="username" hidden>${campoClave('c-a', 'actual', 'Contraseña actual', 'current-password')}${campoClave('c-n', 'nueva', 'Contraseña nueva (8 letras o números como mínimo)', 'new-password')}${campoClave('c-r', 'repite', 'Repite la contraseña nueva', 'new-password')}${verClave}
-    <p class="nota">Anótala en un lugar seguro. Por ahora el cambio vale solo en este equipo.</p><button class="btn ancho">Guardar contraseña</button></form>`;
+    <p class="nota">Anótala en un lugar seguro. Vale para todos los equipos: los demás tendrán que entrar de nuevo.</p><button class="btn ancho">Guardar contraseña</button></form>`;
   }
 });
 const FIN = p => p.estado === 'entregado' || p.estado === 'anulado';
@@ -183,7 +227,7 @@ let audio;
 function campana() { try { audio ??= new AudioContext(); audio.resume(); [880, 1175].forEach((f, i) => { const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * .18; o.frequency.value = f; g.gain.setValueAtTime(.25, t); g.gain.exponentialRampToValueAtTime(.001, t + .5); o.connect(g).connect(audio.destination); o.start(t); o.stop(t + .5); }); } catch (e) { } }
 /* Pedidos inventados para mostrar cómo funciona el panel. Usa la carta original: por eso revisa que el producto exista. */
 function pedidosEjemplo() {
-  const it = (id, ...r) => PROD[id] && item(id, ...r), t = Date.now(), m = mesasLibres();
+  const it = (id, ...r) => PROD[id] && item(id, ...r), t = ahora(), m = mesasLibres();
   const p = (mesa, min, estado, items, fin) => {
     items = items.filter(Boolean); if (!items.length) return;
     m[mesa].pedidos.push({ id: mesa + '-' + min, hora: t - min * MIN, estado, items, fin: fin ? t - fin * MIN : 0 });
@@ -202,7 +246,7 @@ function pedidosEjemplo() {
   p(22, 0.5, 'nuevo', [it('p24', 1, 'Margarita simple'), it('p13', 1)]);
   p(23, 31, 'entregado', [it('p03', 2), it('p16', 2)], 19);
   m[5].llama = t - 1 * MIN;
-  return { mesas: m, tiempos: [13, 9, 11, 8] };
+  return m;
 }
 
 /* ---------- alertas con voz ---------- */
@@ -230,7 +274,7 @@ function vigilar(callado = false) {
   }
 }
 async function pantallaEncendida() { try { if (ui.voz) await navigator.wakeLock?.request('screen'); } catch (e) { } }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) pantallaEncendida(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { pantallaEncendida(); consultar(); } });
 
 /* ---------- acciones ---------- */
 /* Pasa a ui.edit lo escrito en el formulario, antes de volver a dibujarlo. */
@@ -240,7 +284,7 @@ function sumarOpcion() {
   if (ui.edit.ops.some(o => o.n.toLowerCase() === n.toLowerCase())) { avisar('Ese ya está en la lista'); return false; }
   ui.edit.ops.push({ n, hay: true }); return true;
 }
-const cid = () => 'n' + Date.now().toString(36);
+const cid = () => 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const sacar = (d, id) => { for (const c of d.carta) { const i = c.productos.findIndex(p => p.id === id); if (i >= 0) return { c, i, p: c.productos.splice(i, 1)[0] }; } };
 /* Recorta la foto al centro y la achica, para que quepa en el equipo. */
 async function achicar(archivo) {
@@ -248,7 +292,6 @@ async function achicar(archivo) {
   c.width = c.height = 480; c.getContext('2d').drawImage(b, (b.width - l) / 2, (b.height - l) / 2, l, l, 0, 0, 480, 480);
   return c.toDataURL('image/jpeg', .78);
 }
-const borrarFoto = k => { if (k) localStorage.removeItem(FOTO_LOCAL + k); };
 Object.assign(ACC, {
   menu() { ui.vista = 'menu'; pintarHoja(); },
   voz() {
@@ -263,18 +306,17 @@ Object.assign(ACC, {
   },
   probar() { hablar(frase(4, leer().limites.alto)); },
   mesa(x) { ui.mesa = x; ui.seguro = null; ui.pedido = null; ui.cuenta = false; ui.vista = 'mesa'; pintarHoja(); hoja.scrollTop = 0; },
-  atendida(x) { cambiar(d => d.mesas[x].llama = 0); },
+  atendida(x) { cambiar(d => d.mesas[x].llama = 0, 'atender', { p_mesa: +x }); },
   estado(x) {
-    const [n, id, e] = x.split('|'); let ok = false; ui.cuenta = false; ui.seguro = null;
+    const [n, id, e] = x.split('|'), hay = leer().mesas[n].pedidos.find(p => p.id === id); ui.cuenta = false; ui.seguro = null;
+    if (!hay || hay.estado === e) return pintar();
     cambiar(d => {
-      const p = d.mesas[n].pedidos.find(p => p.id === id); if (!p || p.estado === e) return;
-      if (p.estado === 'entregado') { const i = d.tiempos.lastIndexOf(Math.floor((p.fin - p.hora) / MIN)); if (i >= 0) d.tiempos.splice(i, 1); p.fin = 0; }
+      const p = d.mesas[n].pedidos.find(p => p.id === id);
       p.marcas ??= {}; FLUJO.slice(FLUJO.indexOf(e)).forEach(k => delete p.marcas[k]);
-      if (e !== 'nuevo') p.marcas[e] = Date.now();
-      p.estado = e; ok = true;
-      if (e === 'entregado') { p.fin = Date.now(); d.tiempos.push(Math.floor((p.fin - p.hora) / MIN)); }
-    });
-    if (ok) avisar(`Mesa ${n}: ${ESTADOS[e].toLowerCase()}`);
+      if (e !== 'nuevo') p.marcas[e] = ahora();
+      p.estado = e; p.fin = e === 'entregado' ? ahora() : 0;
+    }, 'poner_estado', { p_id: id, p_estado: e });
+    avisar(`Mesa ${n}: ${ESTADOS[e].toLowerCase()}`);
   },
   pedido(x) { ui.pedido = x || null; ui.cuenta = false; ui.seguro = null; pintarHoja(); hoja.scrollTop = 0; },
   cuenta() { ui.cuenta = true; ui.seguro = null; pintarHoja(); hoja.scrollTop = 0; },
@@ -286,12 +328,12 @@ Object.assign(ACC, {
     ACC.estado(`${n}|${id}|${p.estado === e ? FLUJO[RANGO(p) - 1] : e}`);
   },
   repetir(x) { const [n, id] = x.split('|'), p = leer().mesas[n].pedidos.find(p => p.id === id); if (p) hablar(frase(n, minutos(p.hora), p.estado)); },
-  anular(x) { const [n, id] = x.split('|'); if (seguro(id)) cambiar(d => { const p = d.mesas[n].pedidos.find(p => p.id === id); if (p) p.estado = 'anulado'; }); },
-  cerrarmesa(x) { if (seguro('m' + x)) { ui.vista = null; cambiar(d => d.mesas[x] = { pedidos: [], llama: 0 }); avisar('Mesa ' + x + ' libre'); } },
+  anular(x) { const [n, id] = x.split('|'); if (seguro(id)) cambiar(d => { const p = d.mesas[n].pedidos.find(p => p.id === id); if (p) p.estado = 'anulado'; }, 'poner_estado', { p_id: id, p_estado: 'anulado' }); },
+  cerrarmesa(x) { if (seguro('m' + x)) { ui.vista = null; const ids = leer().mesas[x].pedidos.map(p => p.id); cambiar(d => d.mesas[x] = { pedidos: [], llama: 0 }, 'liberar', { p_mesa: +x, p_ids: ids }); avisar('Mesa ' + x + ' libre'); } },
   tab(x) { ui.tab = x; ui.vista = null; ui.cat = null; ui.seguro = null; pintar(); scrollTo(0, 0); }, filtro(x) { ui.filtro = x; ui.vista = null; if (ui.tab !== 'lista') ui.tab = 'mapa'; pintar(); scrollTo(0, 0); },
-  reiniciarmesas() { if (seguro('rm')) { cambiar(d => { d.mesas = mesasLibres(); d.tiempos = []; }); ui.tab = 'mapa'; pintar(); scrollTo(0, 0); avisar('Todas las mesas quedaron libres'); } },
-  cargarejemplo() { if (seguro('re')) { cambiar(d => Object.assign(d, pedidosEjemplo())); if (ui.voz) vigilar(true); ui.tab = 'mapa'; pintar(); scrollTo(0, 0); avisar('Pedidos de ejemplo cargados'); } },
-  reiniciarcarta() { if (seguro('rc')) { cambiar(d => { d.carta = cartaInicial(); }); Object.keys(localStorage).filter(k => k.startsWith(FOTO_LOCAL)).forEach(k => localStorage.removeItem(k)); avisar('Carta original restaurada'); } },
+  reiniciarmesas() { if (seguro('rm')) { cambiar(d => { d.mesas = mesasLibres(); d.prom = 0; }, 'liberar', {}); ui.tab = 'mapa'; pintar(); scrollTo(0, 0); avisar('Todas las mesas quedaron libres'); } },
+  cargarejemplo() { if (seguro('re')) { leer(); const m = pedidosEjemplo(); cambiar(d => { d.mesas = m; }, 'cargar_ejemplo', { p_mesas: m }).then(() => { if (ui.voz) vigilar(true); }); if (ui.voz) vigilar(true); ui.tab = 'mapa'; pintar(); scrollTo(0, 0); avisar('Pedidos de ejemplo cargados'); } },
+  reiniciarcarta() { if (seguro('rc')) { cambiarCarta(d => { d.carta = cartaInicial(); }); avisar('Carta original restaurada'); } },
   cat(x) { ui.cat = x || null; pintar(); scrollTo(0, 0); },
   luego() { ui.luego = true; pintar(); },
   async instalar() {
@@ -301,39 +343,42 @@ Object.assign(ACC, {
     pintar();
   },
   imprimir(x) { document.body.classList.toggle('una', !!x); $('.qrc.sola')?.classList.remove('sola'); if (x) $('#qr' + x).parentNode.classList.add('sola'); print(); },
-  stock(x) { cambiar(d => d.carta.forEach(c => c.productos.forEach(p => { if (p.id === x) p.hay = !p.hay; }))); avisar(PROD[x].nombre + (PROD[x].hay ? ': hay' : ': agotado')); },
+  stock(x) { leer(); const hay = !PROD[x].hay; avisar(PROD[x].nombre + (hay ? ': hay' : ': agotado')); cambiarCarta(d => d.carta.forEach(c => c.productos.forEach(p => { if (p.id === x) p.hay = hay; }))); },
   nuevo(x) { ui.edit = { nombre: '', precio: '', desc: '', cat: x || leer().carta[0]?.id, ops: [] }; if (!ui.edit.cat) return avisar('Primero crea una categoría'); ui.vista = 'editar'; pintarHoja(); },
   edita(x) { leer(); ui.edit = structuredClone(PROD[x]); ui.seguro = null; ui.vista = 'editar'; pintarHoja(); },
   opstock(x) { tomar(); ui.edit.ops[x].hay = !ui.edit.ops[x].hay; pintarHoja(); },
   opquitar(x) { tomar(); ui.edit.ops.splice(x, 1); pintarHoja(); },
   opmas() { if (sumarOpcion()) { pintarHoja(); $('#e-o').focus(); } },
-  borrar(x) { tomar(); if (seguro('b' + x)) { ui.vista = null; cambiar(d => sacar(d, x)); avisar('Producto eliminado'); } },
+  borrar(x) { tomar(); if (seguro('b' + x)) { ui.vista = null; cambiarCarta(d => sacar(d, x)); avisar('Producto eliminado'); } },
   nuevacat() { ui.edit = { nombre: '', lugar: 'barra' }; ui.vista = 'categoria'; pintarHoja(); },
   editacat(x) { const c = leer().carta.find(c => c.id === x); ui.edit = { id: x, nombre: c.nombre, lugar: c.lugar }; ui.seguro = null; ui.vista = 'categoria'; pintarHoja(); },
-  subir(x) { tomar(); cambiar(d => { const i = d.carta.findIndex(c => c.id === x); if (i > 0) d.carta.splice(i - 1, 0, d.carta.splice(i, 1)[0]); }); avisar('Subió un lugar'); },
-  borrarcat(x) { tomar(); if (seguro('k' + x)) { ui.vista = null; ui.cat = null; cambiar(d => d.carta = d.carta.filter(c => c.id !== x)); avisar('Categoría eliminada'); } },
+  subir(x) { tomar(); cambiarCarta(d => { const i = d.carta.findIndex(c => c.id === x); if (i > 0) d.carta.splice(i - 1, 0, d.carta.splice(i, 1)[0]); }); avisar('Subió un lugar'); },
+  borrarcat(x) { tomar(); if (seguro('k' + x)) { ui.vista = null; ui.cat = null; cambiarCarta(d => d.carta = d.carta.filter(c => c.id !== x)); avisar('Categoría eliminada'); } },
   quitarfoto() { tomar(); ui.edit.fotoNueva = ''; pintarHoja(); },
   cambiarclave() { ui.vista = 'clave'; pintarHoja(); },
-  salir() { sessionStorage.removeItem(SESION); localStorage.removeItem(SESION); if (ui.voz) ACC.voz(); ui.vista = null; ui.tab = 'mapa'; pintar(); scrollTo(0, 0); }
+  salir() { rpc('salir', { p_token: pase() }).catch(() => { }); cerrarSesion(); }
 });
 function mover(x, v) {
-  const q = x.split('|')[0];
-  cambiar(d => { const L = d.limites; L[q] = Math.min(60, Math.max(1, L[q] + v)); if (L.alto <= L.medio) q === 'alto' ? L.medio = Math.max(1, L.alto - 1) : L.alto = L.medio + 1; if (L.alto <= L.medio) L.alto = L.medio + 1; });
+  const q = x.split('|')[0], L = structuredClone(leer().limites);
+  L[q] = Math.min(60, Math.max(1, L[q] + v)); if (L.alto <= L.medio) q === 'alto' ? L.medio = Math.max(1, L.alto - 1) : L.alto = L.medio + 1; if (L.alto <= L.medio) L.alto = L.medio + 1;
+  cambiar(d => { d.limites = L; }, 'guardar_limites', { p_medio: L.medio, p_alto: L.alto });
 }
 Object.assign(FORMAS, {
-  guardar() {
+  async guardar(form) {
     if (hoja.querySelector('#e-o').value.trim() && !sumarOpcion()) return;
     tomar(); const f = ui.edit, v = parseInt(String(f.precio).replace(/\D/g, ''), 10);
     if (!f.nombre) { $('#e-n').focus(); return avisar('Falta el nombre'); }
     if (!(v > 0)) { $('#e-p').focus(); return avisar('Falta el precio'); }
-    const antes = f.foto;
-    if (f.fotoNueva) { const k = cid(); try { localStorage.setItem(FOTO_LOCAL + k, f.fotoNueva); f.foto = k; } catch (e) { return avisar('No queda espacio para otra foto en este equipo'); } }
-    else if (f.fotoNueva === '') f.foto = '';
-    if (f.foto !== antes) borrarFoto(antes);
-    ui.vista = null;
-    cambiar(d => {
+    if (f.fotoNueva) {
+      const b = form.querySelector('.btn:not([type])'), k = cid(); if (b) { b.disabled = true; b.textContent = 'Guardando la foto…'; }
+      try { await insistir('guardar_foto', { p_id: k, p_datos: f.fotoNueva }); } catch (e) { hojaPrevia = ''; pintarHoja(); return avisar('No se guardó la foto. Revisa el internet y prueba de nuevo'); }
+      guardarFotoLocal(k, f.fotoNueva); f.foto = k;
+    } else if (f.fotoNueva === '') f.foto = '';
+    if (ui.edit === f) ui.vista = null;
+    const id = f.id || cid();
+    cambiarCarta(d => {
       const viejo = f.id && sacar(d, f.id), c = d.carta.find(c => c.id === f.cat) || viejo?.c || d.carta[0];
-      const p = { hay: true, pregunta: '', ...viejo?.p, id: f.id || cid(), nombre: f.nombre, precio: v, desc: f.desc, ops: f.ops };
+      const p = { hay: true, pregunta: '', ...viejo?.p, id, nombre: f.nombre, precio: v, desc: f.desc, ops: f.ops };
       if (f.foto !== undefined) p.foto = f.foto;
       c.productos.splice(viejo && viejo.c === c ? viejo.i : c.productos.length, 0, p);
     });
@@ -341,26 +386,27 @@ Object.assign(FORMAS, {
   },
   guardarcat() {
     tomar(); const f = ui.edit; if (!f.nombre) { $('#k-n').focus(); return avisar('Falta el nombre'); }
-    ui.vista = null;
-    cambiar(d => { const c = d.carta.find(c => c.id === f.id); if (c) Object.assign(c, { nombre: f.nombre, lugar: f.lugar }); else d.carta.push({ id: ui.cat = cid(), nombre: f.nombre, lugar: f.lugar, productos: [] }); });
+    ui.vista = null; const id = f.id || (ui.cat = cid());
+    cambiarCarta(d => { const c = d.carta.find(c => c.id === id); if (c) Object.assign(c, { nombre: f.nombre, lugar: f.lugar }); else d.carta.push({ id, nombre: f.nombre, lugar: f.lugar, productos: [] }); });
     avisar('Categoría guardada');
   },
   async entrar(form) {
     const b = form.querySelector('.btn'), i = form.elements.clave; if (!i.value) { i.focus(); return avisar('Escribe la contraseña'); }
     b.disabled = true;
-    const bien = await claveBuena(i.value); b.disabled = false;
-    if (!bien) { i.select(); return avisar('Esa contraseña no es'); }
-    aviso.classList.remove('ver'); abrirSesion(form.elements.queda.checked); pintar(); scrollTo(0, 0);
+    let r; try { r = await rpc('entrar', { p_clave: i.value, p_queda: form.elements.queda.checked }); } catch (e) { b.disabled = false; return avisar('No hay conexión. Revisa el internet y prueba de nuevo'); }
+    b.disabled = false;
+    if (!r.token) { i.select(); return avisar(r.error === 'espera' ? 'Demasiados intentos. Espera 10 minutos' : 'Esa contraseña no es'); }
+    aviso.classList.remove('ver'); abrirSesion(r.token, form.elements.queda.checked); pintar(); scrollTo(0, 0); consultar();
   },
   async nuevaclave(form) {
     const e = form.elements, b = form.querySelector('.btn');
     if (e.nueva.value.length < 8) { e.nueva.focus(); return avisar('La nueva necesita 8 letras o números'); }
     if (e.nueva.value !== e.repite.value) { e.repite.focus(); return avisar('Las dos contraseñas nuevas no son iguales'); }
     b.disabled = true;
-    if (!await claveBuena(e.actual.value)) { b.disabled = false; e.actual.select(); return avisar('La contraseña actual no es esa'); }
-    const sal = hex(crypto.getRandomValues(new Uint8Array(16))), a = { sal, huella: await huella(e.nueva.value, sal) };
-    try { localStorage.setItem(CLAVE_ADMIN, JSON.stringify(a)); } catch (x) { b.disabled = false; return avisar('Este equipo no dejó guardar el cambio'); }
-    abrirSesion(!!localStorage.getItem(SESION)); ui.vista = null; pintarHoja(); avisar('Contraseña cambiada');
+    let r; try { r = await rpc('cambiar_clave', { p_token: pase(), p_actual: e.actual.value, p_nueva: e.nueva.value }); } catch (x) { b.disabled = false; return avisar(x.message === 'sesion' ? 'La sesión terminó. Entra de nuevo' : 'No se guardó. Revisa el internet y prueba de nuevo'); }
+    b.disabled = false;
+    if (r.error) { e.actual.select(); return avisar(r.error === 'espera' ? 'Demasiados intentos. Espera 10 minutos' : 'La contraseña actual no es esa'); }
+    ui.vista = null; pintarHoja(); avisar('Contraseña cambiada');
   }
 });
 document.addEventListener('change', async e => {
@@ -369,6 +415,6 @@ document.addEventListener('change', async e => {
     try { const f = await achicar(e.target.files[0]); tomar(); ui.edit.fotoNueva = f; pintarHoja(); } catch (x) { avisar('No pude abrir esa foto. Prueba con otra'); }
   }
 });
-addEventListener('storage', () => { if (dentro() && ui.voz) vigilar(); });
 setInterval(() => { if (document.hidden && !ui.voz) return; pintar(); if (ui.voz && dentro()) vigilar(); }, 1000);
-pintar();
+setInterval(consultar, 3000);
+pintar(); consultar();

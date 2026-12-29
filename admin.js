@@ -1,29 +1,29 @@
 'use strict';
-/* Panel del local. Pide clave antes de mostrar nada. */
+/* Panel del local y app del garzón: la misma base, y cada uno ve lo suyo según ROL. Pide clave antes de mostrar nada. */
 Object.assign(ui, { filtro: 'todo', tab: 'mapa', forma: null, voz: false });
 
 /* ---------- acceso ----------
    La contraseña la revisa la base de datos. Aquí solo queda el pase que entrega al entrar. */
-const SESION = 'entre-cristales-sesion';
+const SESION = GARZON ? 'entre-cristales-garzon' : 'entre-cristales-sesion';
 const pase = () => sessionStorage.getItem(SESION) || localStorage.getItem(SESION);
 const dentro = () => !!pase();
 function abrirSesion(t, queda) { sessionStorage.setItem(SESION, t); if (queda) localStorage.setItem(SESION, t); }
 function cerrarSesion() {
   sessionStorage.removeItem(SESION); localStorage.removeItem(SESION); localStorage.removeItem(CLAVE); memoria = null;
-  if (ui.voz) ACC.voz(); ui.vista = null; ui.tab = 'mapa'; pintar(); scrollTo(0, 0);
+  if (ui.voz) ACC.voz(); mias = null; ui.pagos = null; ui.pagosV = null; ui.vista = null; ui.tab = 'mapa'; pintar(); scrollTo(0, 0);
 }
 
 /* ---------- al día con la base ----------
    Cada cambio se ve al tiro en pantalla y se manda en orden. Si no se pudo guardar, se avisa y se vuelve a lo real. */
 const pausa = ms => new Promise(r => setTimeout(r, ms));
 async function insistir(fn, datos) {
-  for (let i = 0; ; i++) try { return await rpc(fn, { p_token: pase(), ...datos }); } catch (e) { if (e.message === 'sesion' || i === 2) throw e; await pausa(800); }
+  for (let i = 0; ; i++) try { return await rpc(fn, { p_token: pase(), ...datos }); } catch (e) { if (e.message !== 'red' || i === 2) throw e; await pausa(800); }
 }
 function enCola(f) {
   enCurso++;
   const t = cola.then(f).then(() => { conexion(true); return true; }, e => {
     if (e.message === 'sesion') { if (dentro()) { cerrarSesion(); avisar('La sesión terminó. Entra de nuevo'); } }
-    else { conexion(false); avisar('No se guardó. Revisa el internet y hazlo de nuevo'); Object.assign(leer(), { version: -1, cartaVersion: null }); }
+    else { if (e.message === 'ajena') avisar('Esa mesa ya no está a tu nombre'); else { conexion(false); avisar('No se guardó. Revisa el internet y hazlo de nuevo'); } Object.assign(leer(), { version: -1, cartaVersion: null }); }
     return false;
   }).then(bien => { enCurso--; pintar(); if (!bien) consultar(); return bien; });
   cola = t; return t;
@@ -54,7 +54,7 @@ async function consultar() {
   if (!dentro() || consultando || enCurso || (document.hidden && !ui.voz)) return;
   consultando = true; const d = leer(), o = ++orden, primera = d.version === null;
   try {
-    const r = await rpc('panel', { p_token: pase(), p_version: d.version, p_carta: d.cartaVersion });
+    const r = GARZON ? await rpc('panel_garzon', { p_token: pase(), p_version: d.version }) : await rpc('panel', { p_token: pase(), p_version: d.version, p_carta: d.cartaVersion });
     if (!enCurso && dentro()) { if (r.mesas) recibir(r, o); if (primera && ui.voz) vigilar(true); }
     conexion(true); pintar();
   } catch (e) { if (e.message !== 'sesion') conexion(false); else if (dentro()) { cerrarSesion(); avisar('La sesión terminó. Entra de nuevo'); } }
@@ -64,7 +64,7 @@ async function consultar() {
 /* ---------- instalación ----------
    Solo se ofrece si el navegador confirma que se puede y que aún no está instalada. En iPhone
    no existe ese aviso, así que ahí se explican los pasos. */
-const INSTALADA = 'entre-cristales-instalada';
+const INSTALADA = GARZON ? 'entre-cristales-garzon-instalada' : 'entre-cristales-instalada';
 let instalador = null, yaEsta = localStorage.getItem(INSTALADA) === '1';
 const comoApp = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const esIPhone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -73,24 +73,25 @@ function recordarInstalada() { yaEsta = true; localStorage.setItem(INSTALADA, '1
 if (comoApp()) recordarInstalada();
 /* Si el navegador vuelve a ofrecerla es porque la desinstalaron. */
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); instalador = e; yaEsta = false; localStorage.removeItem(INSTALADA); pintar(); });
-addEventListener('appinstalled', () => { instalador = null; recordarInstalada(); pintar(); avisar('Panel instalado. Búscalo con su ícono'); });
+addEventListener('appinstalled', () => { instalador = null; recordarInstalada(); pintar(); avisar('Instalada. Búscala con su ícono'); });
 navigator.getInstalledRelatedApps?.().then(l => { if (l.length) { instalador = null; recordarInstalada(); pintar(); } }).catch(() => { });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
 navigator.storage?.persist?.().catch(() => { });
 const campoClave = (id, nombre, texto, auto) => `<label class="et" for="${id}">${texto}</label><input class="campo" type="password" id="${id}" name="${nombre}" autocomplete="${auto}" autocapitalize="none" spellcheck="false" maxlength="60">`;
 const verClave = '<label class="op"><input type="checkbox" data-ver>Mostrar lo que escribo</label>';
 function vEntrada() {
+  if (GARZON) return `<div class="entrada"><img src="${RAIZ}img/emblema.webp" width="560" height="571" alt="Entre Cristales Bar"><h1>App del garzón</h1><form data-f="entrargarzon" novalidate><label class="et" for="g-n">Tu nombre</label><input class="campo" id="g-n" name="nombre" maxlength="24" autocomplete="given-name">${campoClave('g-c', 'clave', 'Clave de garzones', 'current-password')}${verClave}<button class="btn ancho">Entrar</button></form>${puedeInstalar() ? '<button class="btn sec ancho" data-a="instalar">Instalar en este teléfono</button>' : ''}</div>`;
   return `<div class="entrada"><img src="${RAIZ}img/emblema.webp" width="560" height="571" alt="Entre Cristales Bar"><h1>Panel del local</h1><form data-f="entrar" novalidate><input type="text" name="usuario" value="administrador" autocomplete="username" hidden>${campoClave('c-e', 'clave', 'Contraseña', 'current-password')}${verClave}<label class="op"><input type="checkbox" name="queda">No volver a pedirla en este equipo</label><button class="btn ancho">Entrar</button></form>${puedeInstalar() ? '<button class="btn sec ancho" data-a="instalar">Instalar en este equipo</button>' : ''}</div>`;
 }
 
 /* ---------- vistas ---------- */
-const TABS = [['mapa', 'Mesas'], ['lista', 'Pedidos con detalle'], ['carta', 'Productos y stock'], ['alertas', 'Tiempos y voz'], ['qr', 'QR para las mesas'], ['reinicio', 'Reiniciar mesas']];
+const TABS = GARZON ? [['mapa', 'Mis mesas'], ['reparto', 'Entregas de cada uno']] : [['mapa', 'Mesas'], ['lista', 'Pedidos con detalle'], ['garzones', 'Garzones'], ['pagos', 'Pagos del turno'], ['carta', 'Productos y stock'], ['alertas', 'Tiempos y voz'], ['qr', 'QR para las mesas'], ['reinicio', 'Reiniciar mesas']];
 const LUGARES = { todo: 'Cocina y barra', cocina: 'Solo cocina', barra: 'Solo barra' };
-const menuPanel = () => `<nav class="lado" aria-label="Menú del panel">${TABS.map(([id, t]) => `<button data-a="tab" data-x="${id}" ${ui.tab === id ? 'aria-current="page"' : ''}>${t}</button>`).join('')}
+const menuPanel = () => `<nav class="lado" aria-label="Menú del panel">${TABS.map(([id, t]) => `<button data-a="tab" data-x="${id}" ${ui.tab === id ? 'aria-current="page"' : ''}>${t}</button>`).join('')}${GARZON ? `<p>Este teléfono</p>${puedeInstalar() ? '<button class="insta" data-a="instalar">Instalar en este teléfono</button>' : ''}<button data-a="voz">${ui.voz ? 'Apagar la voz' : 'Activar avisos con voz'}</button><button data-a="cambianombre">Cambiar mi nombre</button><button data-a="salir">Cerrar sesión</button></nav>` : `
   <p>Ver pedidos de</p>${Object.entries(LUGARES).map(([f, t]) => `<button data-a="filtro" data-x="${f}" aria-pressed="${ui.filtro === f}">${t}</button>`).join('')}
-  <p>Este equipo</p>${puedeInstalar() ? '<button class="insta" data-a="instalar">Instalar en este equipo</button>' : ''}<button data-a="cambiarclave">Cambiar contraseña</button><button data-a="salir">Cerrar sesión</button></nav>`;
+  <p>Este equipo</p>${puedeInstalar() ? '<button class="insta" data-a="instalar">Instalar en este equipo</button>' : ''}<button data-a="cambiarclave">Cambiar contraseña</button><button data-a="salir">Cerrar sesión</button></nav>`}`;
 function vPanel(d) {
-  const V = { mapa: vMapa, lista: vLista, carta: vCarta, alertas: vAlertas, qr: vQR, reinicio: vReinicio };
+  const V = { mapa: vMapa, lista: vLista, carta: vCarta, alertas: vAlertas, qr: vQR, reinicio: vReinicio, garzones: vGarzones, pagos: vPagos, reparto: vReparto };
   return `<div class="pan"><aside class="noimp"><img src="${RAIZ}img/logo.webp" width="900" height="199" alt="Entre Cristales Restobar">${menuPanel()}</aside>
   <div class="zona"><header class="top noimp"><img src="${RAIZ}img/logo.webp" width="900" height="199" alt="Entre Cristales Restobar"><button class="btn sec" data-a="menu">Menú</button></header>
   ${ui.tab === 'mapa' ? '' : `<h1 class="noimp">${TABS.find(t => t[0] === ui.tab)[1]}</h1>`}${ui.tab === 'mapa' || ui.tab === 'lista' ? vAvisos() : ''}${d.version === null && ui.tab !== 'qr' ? '<p class="vacia">Cargando las mesas…</p>' : V[ui.tab](d)}</div></div>`;
@@ -99,7 +100,7 @@ function vPanel(d) {
 const mesasDe = d => Object.entries(d.mesas).map(([n, m]) => ({ n, m, s: situacion(d, m, ui.filtro) }));
 /* Solo aparece lo que la persona tiene que hacer o saber: instalar, activar la voz, o que hay un filtro puesto. */
 function vAvisos() {
-  return `${puedeInstalar() && !ui.luego ? '<div class="franja"><button class="btn" data-a="instalar">Instalar el panel en este equipo</button><button class="lnk" data-a="luego">Ahora no</button></div>' : ''}
+  return `${puedeInstalar() && !ui.luego ? `<div class="franja"><button class="btn" data-a="instalar">Instalar en este ${GARZON ? 'teléfono' : 'equipo'}</button><button class="lnk" data-a="luego">Ahora no</button></div>` : ''}
   ${ui.voz ? '' : '<button class="btn voz" data-a="voz">Activar avisos con voz</button>'}
   ${ui.filtro === 'todo' ? '' : `<div class="franja filtro"><b>Estás viendo ${LUGARES[ui.filtro].toLowerCase()}</b><button class="lnk" data-a="filtro" data-x="todo">Ver todo</button></div>`}`;
 }
@@ -107,15 +108,27 @@ function vAvisos() {
 const eligiendo = m => (m.eligiendo || []).filter(e => ahora() - e.hora < 15 * MIN).flatMap(e => e.items).filter(i => ui.filtro === 'todo' || i.lugar === ui.filtro);
 /* De lo urgente a lo tranquilo. Cada mesa aparece una sola vez. */
 function vMapa(d) {
+  if (GARZON) return vMias(d);
   const ms = mesasDe(d), desde = x => Math.min(x.s.p?.hora ?? Infinity, x.m.llama || Infinity);
   const hacer = ms.filter(x => x.s.p || x.m.llama).sort((a, b) => desde(a) - desde(b)), elige = ms.filter(x => !hacer.includes(x) && eligiendo(x.m).length), resto = ms.filter(x => !hacer.includes(x) && !elige.includes(x));
   const con = resto.filter(x => vivos(x.m).length), libres = resto.filter(x => !vivos(x.m).length), tarde = hacer.filter(x => x.s.nivel === 'alto').length;
   const chicas = l => `<div class="chicas">${l.map(x => `<button class="m ${vivos(x.m).length ? 'servida' : 'libre'}" data-a="mesa" data-x="${x.n}" aria-label="Mesa ${x.n}">${x.n}</button>`).join('')}</div>`;
   return `<section class="gm"><h1>${hacer.length ? 'Por atender: ' + hacer.length : 'Todo al día'}</h1>${tarde ? `<p class="tarde">${tarde === 1 ? '1 mesa atrasada' : tarde + ' mesas atrasadas'}</p>` : hacer.length ? '' : '<p>Los pedidos nuevos aparecen aquí solos.</p>'}
-  ${hacer.length ? `<div class="mapa">${hacer.map(({ n, m, s }) => `<button class="m ${s.p ? s.nivel : 'sola'}" data-a="mesa" data-x="${n}"><span class="nm">Mesa ${n}</span>${s.p ? `<span class="mi">${s.min}<small> min</small></span><span class="ni">${ESTADOS[s.p.estado]}</span><span class="hr">Pidió ${reloj(s.p.hora)}</span>` : ''}${m.llama ? '<span class="et2">Te llama</span>' : ''}${eligiendo(m).length ? '<span class="et2">Elige más</span>' : ''}</button>`).join('')}</div>` : ''}</section>
+  ${hacer.length ? `<div class="mapa">${hacer.map(({ n, m, s }) => `<button class="m ${s.p ? s.nivel : 'sola'}" data-a="mesa" data-x="${n}"><span class="nm">Mesa ${n}</span>${s.p ? `<span class="mi">${s.min}<small> min</small></span><span class="ni">${ESTADOS[s.p.estado]}</span><span class="hr">Pidió ${reloj(s.p.hora)}</span>` : ''}${activos(d).length ? `<span class="hr quien">${m.garzon ? esc(nombreDe(d, m.garzon)) : 'Sin garzón'}</span>` : ''}${m.llama ? '<span class="et2">Te llama</span>' : ''}${eligiendo(m).length ? '<span class="et2">Elige más</span>' : ''}</button>`).join('')}</div>` : ''}</section>
   ${elige.length ? `<section class="gm"><h2>Eligiendo, aún no piden: ${elige.length}</h2><div class="eligen">${elige.map(({ n, m }) => `<button class="m elige" data-a="mesa" data-x="${n}"><b>Mesa ${n}</b><span>${esc(resumen(eligiendo(m)))}</span></button>`).join('')}</div></section>` : ''}
   ${con.length ? `<section class="gm"><h2>Servidas, falta cobrar: ${con.length}</h2>${chicas(con)}</section>` : ''}
   ${libres.length ? `<section class="gm"><h2>Libres: ${libres.length}</h2>${chicas(libres)}</section>` : ''}`;
+}
+/* App del garzón: solo sus mesas. Primero lo que ya está listo para llevar. */
+function vMias(d) {
+  const ms = mesasDe(d), va = x => (x.m.llama ? 0 : x.s.pen.some(p => p.estado === 'lista') ? 1 : 2), desde = x => Math.min(x.s.p?.hora ?? Infinity, x.m.llama || Infinity);
+  const hacer = ms.filter(x => x.s.p || x.m.llama).sort((a, b) => va(a) - va(b) || desde(a) - desde(b)), otras = ms.filter(x => !hacer.includes(x)), cobrar = otras.filter(x => totalMesa(x.m)), resto = otras.filter(x => !totalMesa(x.m));
+  const { total, lista } = conPorcentaje(d), yo = lista.find(g => g.id === d.yo?.id);
+  return `<section class="gm"><h1>${esc(d.yo?.nombre || '')}</h1><button class="mio" data-a="tab" data-x="reparto"><span>${total ? `Llevas ${yo?.entregas || 0} de ${cuantas(total, 'entrega', 'entregas')}` : 'Aún no hay entregas'}</span><b>${yo?.pct || 0}%</b></button></section>
+  ${ms.length ? '' : '<p class="vacia">No tienes mesas asignadas. Cuando te den una, aparece aquí sola.</p>'}
+  ${hacer.length ? `<section class="gm"><h2>Por entregar: ${hacer.length}</h2><div class="mapa">${hacer.map(({ n, m, s }) => { const l = s.pen.some(p => p.estado === 'lista'); return `<button class="m ${s.p ? s.nivel : 'sola'}" data-a="mesa" data-x="${n}"><span class="nm">Mesa ${n}</span>${s.p ? `<span class="mi">${s.min}<small> min</small></span><span class="ni">${l ? 'Lista para llevar' : ESTADOS[s.p.estado]}</span>` : ''}${m.llama ? '<span class="et2">Te llama</span>' : ''}</button>`; }).join('')}</div></section>` : ''}
+  ${cobrar.length ? `<section class="gm"><h2>Falta cobrar: ${cobrar.length}</h2><div class="eligen">${cobrar.map(({ n, m }) => `<button class="m elige" data-a="mesa" data-x="${n}"><b>Mesa ${n}</b><span class="der">${pesos(totalMesa(m))}</span></button>`).join('')}</div></section>` : ''}
+  ${resto.length ? `<section class="gm"><h2>Todavía no piden</h2><div class="eligen">${resto.map(({ n, m }) => `<button class="m elige" data-a="mesa" data-x="${n}"><b>Mesa ${n}</b><span>${esc(resumen(eligiendo(m)))}</span></button>`).join('')}</div></section>` : ''}`;
 }
 function vLista(d) {
   const ms = mesasDe(d).filter(x => x.s.p || x.m.llama).sort((a, b) => Math.min(a.s.p?.hora ?? Infinity, a.m.llama || Infinity) - Math.min(b.s.p?.hora ?? Infinity, b.m.llama || Infinity));
@@ -162,7 +175,7 @@ function vQR() {
 }
 
 function vista(d) { return dentro() ? vPanel(d) : vEntrada(); }
-const titulo = () => 'Panel, Entre Cristales';
+const titulo = () => (GARZON ? 'Garzón' : 'Panel') + ', Entre Cristales';
 
 /* ---------- hojas ---------- */
 Object.assign(HOJAS, {
@@ -190,12 +203,15 @@ Object.assign(HOJAS, {
   /* Pensada para atender con apuro: arriba la mesa y su tiempo, al medio qué hay que llevar,
      y cuatro pasos grandes que se marcan con un toque. La cuenta va en su propia vista. */
   mesa(d) {
-    const n = ui.mesa, m = d.mesas[n], pen = pendientes(m).sort((a, b) => a.hora - b.hora), sig = otraMesa(d, n);
-    const p = pen.find(p => p.id === ui.pedido) || pen[0], cuenta = ui.cuenta || !p, s = situacion(d, m);
-    const nivel = !p ? s.nivel : minutos(p.hora) >= d.limites.alto ? 'alto' : minutos(p.hora) >= d.limites.medio ? 'medio' : 'bien';
-    return `<header class="mcab ${nivel}"><h2>Mesa ${n}</h2><b>${p ? minutos(p.hora) + ' min' : eligiendo(m).length ? 'Eligiendo' : NIVEL[s.nivel]}</b></header><div class="mcu">`
+    const n = ui.mesa, m = d.mesas[n];
+    if (!m) return `<header class="mcab"><h2>Mesa ${n}</h2></header><div class="mcu"><p class="vacia">Esta mesa ya no está a tu nombre.</p></div><footer class="mpie"><button class="btn sec" data-a="cerrar">Volver a las mesas</button></footer>`;
+    const pen = pendientes(m).sort((a, b) => a.hora - b.hora), sig = otraMesa(d, n);
+    const fix = ui.corrige && m.pedidos.find(p => p.id === ui.corrige && p.estado === 'entregado'), p = fix || pen.find(p => p.id === ui.pedido) || pen[0], cuenta = ui.cuenta || !p, s = situacion(d, m);
+    const nivel = !p || fix ? s.nivel : minutos(p.hora) >= d.limites.alto ? 'alto' : minutos(p.hora) >= d.limites.medio ? 'medio' : 'bien';
+    return `<header class="mcab ${nivel}"><h2>Mesa ${n}</h2><b>${fix ? 'Entregada' : p ? minutos(p.hora) + ' min' : eligiendo(m).length ? 'Eligiendo' : NIVEL[s.nivel]}</b></header><div class="mcu">`
     + (m.llama ? `<button class="llama" data-a="atendida" data-x="${n}">Esta mesa te llama<span>Ya fui</span></button>` : '')
-    + (cuenta ? vElige(m) + vCuenta(n, m, pen) : vComanda(n, m, p, pen) + vElige(m))
+    + vAsignar(d, n, m)
+    + (cuenta ? vElige(m) + vCuenta(d, n, m, pen) : vComanda(d, n, m, p, fix ? [] : pen) + vElige(m))
     + `</div><footer class="mpie"><button class="btn sec" data-a="cerrar">Volver a las mesas</button>${sig ? `<button class="btn" data-a="mesa" data-x="${sig.n}">Ir a mesa ${sig.n}<small>${sig.s.p ? sig.s.min + ' min' : 'te llama'}</small></button>` : ''}</footer>`;
   },
   clave() {
@@ -211,20 +227,24 @@ function otraMesa(d, n) {
   return o && o.n !== String(n) ? o : null;
 }
 const RANGO = p => FLUJO.indexOf(p.estado);
-function vComanda(n, m, p, pen) {
-  const h = p.marcas || {}, va = RANGO(p);
+function vComanda(d, n, m, p, pen) {
+  /* Si la mesa tiene garzón, la entrega la marca esa persona en su app. */
+  const h = p.marcas || {}, va = RANGO(p), quien = !GARZON && m.garzon ? nombreDe(d, m.garzon) : '';
   return (pen.length > 1 ? `<div class="turnos"><p>Hay ${pen.length} pedidos por entregar</p>${pen.map(o => `<button data-a="pedido" data-x="${o.id}" aria-pressed="${o === p}"><span>Pedido de las ${reloj(o.hora)}</span><b>${minutos(o.hora)} min</b></button>`).join('')}</div>` : '')
+  + (p.estado === 'entregado' ? '<p class="nota">Toca la etapa en que va de verdad.</p>' : '')
   + `<ul class="llevar${p.items.length > 3 ? " muchas" : ""}">${p.items.map(i => `<li><b>${i.cant}</b><span>${esc(i.nombre)}${i.op ? `<em>${esc(i.op)}</em>` : ''}${i.nota ? `<mark>${esc(i.nota)}</mark>` : ''}</span></li>`).join('')}</ul>
-  <div class="marcar" role="group" aria-label="Avance del pedido">${FLUJO.slice(1).map((e, i) => { const k = i + 1, listo = k <= va, toca = k === va + 1; return `<button class="${listo ? 'listo' : toca ? 'toca' : ''}" data-a="paso" data-x="${n}|${p.id}|${e}" aria-pressed="${listo}"><i aria-hidden="true"></i><span>${ESTADOS[e]}</span><small>${listo ? (h[e] ? reloj(h[e]) : '') : toca ? 'Toca aquí' : ''}</small></button>`; }).join('')}</div>
+  <div class="marcar" role="group" aria-label="Avance del pedido">${FLUJO.slice(1).map((e, i) => { const k = i + 1, listo = k <= va, toca = k === va + 1; if (quien && e === 'entregado' && !listo) return `<div class="espera"><i aria-hidden="true"></i><span>Entregada</span><small>La marca ${esc(quien)}</small></div>`; return `<button class="${listo ? 'listo' : toca ? 'toca' : ''}" data-a="paso" data-x="${n}|${p.id}|${e}" aria-pressed="${listo}"><i aria-hidden="true"></i><span>${ESTADOS[e]}</span><small>${listo ? (h[e] ? reloj(h[e]) : '') : toca ? 'Toca aquí' : ''}</small></button>`; }).join('')}</div>
   <button class="vercuenta" data-a="cuenta"><span>Ver la cuenta</span><b>${pesos(totalMesa(m))}</b></button>
-  <div class="otras"><button class="lnk" data-a="repetir" data-x="${n}|${p.id}">Avisar con voz</button><button class="lnk" data-a="anular" data-x="${n}|${p.id}">${ui.seguro === p.id ? 'Toca otra vez para anular' : 'Anular este pedido'}</button></div>`;
+  <div class="otras">${quien && va === 3 ? `<button class="lnk" data-a="paso" data-x="${n}|${p.id}|entregado">Marcar entregada desde aquí</button>` : ''}${GARZON ? '' : `<button class="lnk" data-a="repetir" data-x="${n}|${p.id}">Avisar con voz</button><button class="lnk" data-a="anular" data-x="${n}|${p.id}">${ui.seguro === p.id ? 'Toca otra vez para anular' : 'Anular este pedido'}</button>`}</div>`;
 }
-function vCuenta(n, m, pen) {
+function vCuenta(d, n, m, pen) {
+  const total = totalMesa(m), quien = !GARZON && m.garzon ? nombreDe(d, m.garzon) : '';
   if (!m.pedidos.length) return eligiendo(m).length ? '' : '<p class="vacia">Mesa libre, sin pedidos.</p>';
-  return `${pen.length ? '<button class="btn ancho" data-a="pedido" data-x="">Volver al pedido pendiente</button>' : '<p class="vacia">No queda nada por entregar.</p>'}
-  <h3>Cuenta de la mesa</h3>${m.pedidos.slice().sort((a, b) => a.hora - b.hora).map(p => `<div class="ronda ${p.estado === 'anulado' ? 'anu' : ''}"><p><span>${reloj(p.hora)}, ${p.estado === 'entregado' ? `entregado en ${Math.floor((p.fin - p.hora) / MIN)} min` : p.estado === 'anulado' ? 'anulado' : 'por entregar'}</span><span>${pesos(suma(p.items))}</span></p>${lineas(p)}</div>${FIN(p) ? `<button class="lnk" data-a="estado" data-x="${n}|${p.id}|lista">${p.estado === 'anulado' ? 'Recuperar este pedido' : 'No se ha entregado'}</button>` : ''}`).join('')}
-  <div class="total"><span>Total</span><span>${pesos(totalMesa(m))}</span></div>
-  <button class="btn ancho pago" data-a="cerrarmesa" data-x="${n}">${ui.seguro === 'm' + n ? 'Toca otra vez para confirmar' : 'Ya pagaron, liberar la mesa'}</button>${pen.length ? `<p class="nota">Ojo: ${pen.length === 1 ? 'queda 1 pedido' : `quedan ${pen.length} pedidos`} sin entregar.</p>` : ''}`;
+  return `${pen.length ? '<button class="btn ancho" data-a="pedido" data-x="">Volver al pedido pendiente</button>' : `<p class="vacia">${total ? 'Todo entregado. Falta cobrar.' : 'No queda nada por entregar.'}</p>`}
+  <h3>Cuenta de la mesa</h3>${m.pedidos.slice().sort((a, b) => a.hora - b.hora).map(p => `<div class="ronda ${p.estado === 'anulado' ? 'anu' : ''}"><p><span>${reloj(p.hora)}, ${p.estado === 'entregado' ? `<i class="visto" aria-hidden="true">✓</i> entregado en ${Math.floor((p.fin - p.hora) / MIN)} min` : p.estado === 'anulado' ? 'anulado' : 'por entregar'}</span><span>${pesos(suma(p.items))}</span></p>${lineas(p)}</div>${p.estado === 'entregado' ? `<button class="lnk" data-a="corrige" data-x="${p.id}">Corregir la etapa</button>` : p.estado === 'anulado' && !GARZON ? `<button class="lnk" data-a="estado" data-x="${n}|${p.id}|lista">Recuperar este pedido</button>` : ''}`).join('')}
+  <div class="total"><span>Total</span><span>${pesos(total)}</span></div>
+  ${pen.length ? `<p class="nota">Para cobrar, primero hay que entregar ${pen.length === 1 ? 'el pedido pendiente' : `los ${pen.length} pedidos pendientes`}.</p>` : total ? `${quien ? `<p class="nota">El pago lo registra ${esc(quien)}.</p>` : ''}<button class="btn ancho ${quien ? 'sec' : 'pago'}" data-a="cobrar" data-x="${n}">${quien ? 'Registrar el pago aquí' : 'Cobrar'}</button>` : ''}
+  ${GARZON ? '' : `<button class="lnk" data-a="cerrarmesa" data-x="${n}">${ui.seguro === 'm' + n ? 'Toca otra vez: queda libre sin registrar pago' : 'Liberar sin cobrar'}</button>`}`;
 }
 function vElige(m) {
   const l = eligiendo(m); if (!l.length) return '';
@@ -267,8 +287,10 @@ function hablar(t) {
 /* Lo ya anunciado: por pedido, el último aviso dado; por mesa, la última llamada. */
 const dicho = {}, vistos = new Set(), llamadas = {};
 const frase = (n, min, e) => `Atención. La mesa ${n} lleva ${min} ${min === 1 ? 'minuto' : 'minutos'} esperando.${e ? ' Comanda ' + ESTADOS[e].toLowerCase() + '.' : ''}`;
+let mias = null;
 function vigilar(callado = false) {
   const d = leer();
+  if (GARZON) return vigilarMias(d, callado || !mias);
   for (const [n, m] of Object.entries(d.mesas)) {
     if (m.llama && llamadas[n] !== m.llama) { llamadas[n] = m.llama; if (!callado) hablar(`La mesa ${n} está llamando.`); }
     for (const p of pendientes(m)) {
@@ -277,6 +299,19 @@ function vigilar(callado = false) {
       const aviso = d.limites.alto + Math.floor(pasado / 5) * 5;
       if (dicho[p.id] === aviso) continue;
       dicho[p.id] = aviso; if (!callado) hablar(frase(n, minutos(p.hora), p.estado));
+    }
+  }
+}
+/* Al garzón se le avisa lo suyo: mesa nueva, pedido listo para llevar, y si lo llaman. */
+function vigilarMias(d, callado) {
+  const antes = mias || new Set(); mias = new Set(Object.keys(d.mesas));
+  for (const [n, m] of Object.entries(d.mesas)) {
+    if (!antes.has(n) && !callado) hablar(`Te asignaron la mesa ${n}.`);
+    if (m.llama && llamadas[n] !== m.llama) { llamadas[n] = m.llama; if (!callado) hablar(`La mesa ${n} te llama.`); }
+    for (const p of pendientes(m)) {
+      if (p.estado !== 'lista') { vistos.delete(p.id); continue; }
+      const min = Math.floor(minutos(p.marcas?.lista || p.hora) / 3);
+      if (!vistos.has(p.id) || dicho[p.id] !== min) { const otra = vistos.has(p.id); vistos.add(p.id); dicho[p.id] = min; if (!callado) hablar(`Mesa ${n}, pedido listo para llevar.${otra ? ' Está esperando.' : ''}`); }
     }
   }
 }
@@ -307,26 +342,26 @@ Object.assign(ACC, {
     else {
       vigilar(true);
       const tarde = mesasDe(leer()).filter(x => x.s.nivel === 'alto').sort((a, b) => b.s.min - a.s.min);
-      hablar('Alertas activadas. ' + tarde.map(x => frase(x.n, x.s.min, x.s.p.estado)).join(' '));
+      hablar('Alertas activadas. ' + (GARZON ? [] : tarde).map(x => frase(x.n, x.s.min, x.s.p.estado)).join(' '));
     }
     pintar();
   },
   probar() { hablar(frase(4, leer().limites.alto)); },
-  mesa(x) { ui.mesa = x; ui.seguro = null; ui.pedido = null; ui.cuenta = false; ui.vista = 'mesa'; pintarHoja(); hoja.scrollTop = 0; },
-  atendida(x) { cambiar(d => d.mesas[x].llama = 0, 'atender', { p_mesa: +x }); },
+  mesa(x) { ui.mesa = x; ui.seguro = null; ui.pedido = null; ui.cuenta = false; ui.corrige = null; ui.asigna = false; ui.vista = 'mesa'; pintarHoja(); hoja.scrollTop = 0; },
+  atendida(x) { cambiar(d => d.mesas[x].llama = 0, 'atendida', { p_mesa: +x }); },
   estado(x) {
-    const [n, id, e] = x.split('|'), hay = leer().mesas[n].pedidos.find(p => p.id === id); ui.cuenta = false; ui.seguro = null;
+    const [n, id, e] = x.split('|'), hay = leer().mesas[n].pedidos.find(p => p.id === id); ui.cuenta = false; ui.corrige = null; ui.pedido = id; ui.seguro = null;
     if (!hay || hay.estado === e) return pintar();
     cambiar(d => {
       const p = d.mesas[n].pedidos.find(p => p.id === id);
       p.marcas ??= {}; FLUJO.slice(FLUJO.indexOf(e)).forEach(k => delete p.marcas[k]);
       if (e !== 'nuevo') p.marcas[e] = ahora();
       p.estado = e; p.fin = e === 'entregado' ? ahora() : 0;
-    }, 'poner_estado', { p_id: id, p_estado: e });
+    }, 'marcar', { p_id: id, p_estado: e });
     avisar(`Mesa ${n}: ${ESTADOS[e].toLowerCase()}`);
   },
-  pedido(x) { ui.pedido = x || null; ui.cuenta = false; ui.seguro = null; pintarHoja(); hoja.scrollTop = 0; },
-  cuenta() { ui.cuenta = true; ui.seguro = null; pintarHoja(); hoja.scrollTop = 0; },
+  pedido(x) { ui.pedido = x || null; ui.corrige = null; ui.cuenta = false; ui.seguro = null; pintarHoja(); hoja.scrollTop = 0; },
+  cuenta() { ui.cuenta = true; ui.corrige = null; ui.seguro = null; pintarHoja(); hoja.scrollTop = 0; },
   /* Un toque marca el paso. Tocar uno ya marcado vuelve atrás. Se ignora el doble toque sin querer. */
   paso(x) {
     if (Date.now() - (ui.toque || 0) < 700) return;
@@ -335,7 +370,7 @@ Object.assign(ACC, {
     ACC.estado(`${n}|${id}|${p.estado === e ? FLUJO[RANGO(p) - 1] : e}`);
   },
   repetir(x) { const [n, id] = x.split('|'), p = leer().mesas[n].pedidos.find(p => p.id === id); if (p) hablar(frase(n, minutos(p.hora), p.estado)); },
-  anular(x) { const [n, id] = x.split('|'); if (seguro(id)) cambiar(d => { const p = d.mesas[n].pedidos.find(p => p.id === id); if (p) p.estado = 'anulado'; }, 'poner_estado', { p_id: id, p_estado: 'anulado' }); },
+  anular(x) { const [n, id] = x.split('|'); if (seguro(id)) cambiar(d => { const p = d.mesas[n].pedidos.find(p => p.id === id); if (p) p.estado = 'anulado'; }, 'marcar', { p_id: id, p_estado: 'anulado' }); },
   cerrarmesa(x) { if (seguro('m' + x)) { ui.vista = null; const ids = leer().mesas[x].pedidos.map(p => p.id); cambiar(d => d.mesas[x] = { pedidos: [], llama: 0 }, 'liberar_mesa', { p_mesa: +x, p_ids: ids }); avisar('Mesa ' + x + ' libre'); } },
   tab(x) { ui.tab = x; ui.vista = null; ui.cat = null; ui.seguro = null; pintar(); scrollTo(0, 0); }, filtro(x) { ui.filtro = x; ui.vista = null; if (ui.tab !== 'lista') ui.tab = 'mapa'; pintar(); scrollTo(0, 0); },
   reiniciarmesas() { if (seguro('rm')) { cambiar(d => { d.mesas = mesasLibres(); d.prom = 0; }, 'liberar_mesa', {}); ui.tab = 'mapa'; pintar(); scrollTo(0, 0); avisar('Todas las mesas quedaron libres'); } },
@@ -363,7 +398,7 @@ Object.assign(ACC, {
   borrarcat(x) { tomar(); if (seguro('k' + x)) { ui.vista = null; ui.cat = null; cambiarCarta(d => d.carta = d.carta.filter(c => c.id !== x)); avisar('Categoría eliminada'); } },
   quitarfoto() { tomar(); ui.edit.fotoNueva = ''; pintarHoja(); },
   cambiarclave() { ui.vista = 'clave'; pintarHoja(); },
-  salir() { rpc('salir', { p_token: pase() }).catch(() => { }); cerrarSesion(); }
+  salir() { rpc(GARZON ? 'salir_garzon' : 'salir', { p_token: pase() }).catch(() => { }); cerrarSesion(); }
 });
 function mover(x, v) {
   const q = x.split('|')[0], L = structuredClone(leer().limites);

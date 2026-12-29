@@ -1,6 +1,6 @@
 /* Primero la red, para tener siempre la última versión; si no hay internet, la copia guardada. */
-const COPIA = 'panel-3';
-const BASE = ['./', '../estilo.css?v=9', '../carta.js?v=9', '../qrcode.js', '../comun.js?v=9', '../admin.js?v=9', '../img/logo.webp', '../img/emblema.webp'];
+const COPIA = 'panel-4';
+const BASE = ['./', '../estilo.css?v=10', '../carta.js?v=10', '../qrcode.js', '../comun.js?v=10', '../equipo.js?v=10', '../admin.js?v=10', '../img/logo.webp', '../img/emblema.webp'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(COPIA).then(c => c.addAll(BASE))); });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {

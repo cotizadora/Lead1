@@ -3,7 +3,9 @@
    El navegador solo guarda una copia para abrir rápido. */
 /* Carpeta raíz del sitio, para que el panel encuentre las imágenes desde admin/. */
 const RAIZ = document.documentElement.dataset.raiz || '';
-const CLAVE = 'entre-cristales-v5-' + (RAIZ ? 'panel' : 'carta'), MESAS = 24, MIN = 60000;
+/* 'panel', 'garzon' o vacío para el cliente. */
+const ROL = document.documentElement.dataset.rol || '';
+const CLAVE = 'entre-cristales-v5-' + (ROL || 'carta'), MESAS = 24, MIN = 60000;
 const $ = s => document.querySelector(s);
 const app = $('#app'), hoja = $('#hoja'), aviso = $('#aviso');
 const esc = t => String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -53,7 +55,7 @@ async function rpc(fn, datos) {
   try { r = await fetch(`${SERVIDOR}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: LLAVE, 'Content-Type': 'application/json' }, body: JSON.stringify(datos), signal: corte.signal }); datos = await r.text(); }
   catch (e) { throw new Error('red'); } finally { clearTimeout(t0); }
   const t = datos; let j = null; try { j = t ? JSON.parse(t) : null; } catch (e) { throw new Error('red'); }
-  if (!r.ok) throw new Error(j?.message === 'sesion' ? 'sesion' : 'red');
+  if (!r.ok) throw new Error(['sesion', 'ajena'].includes(j?.message) ? j.message : 'red');
   if (j?.ahora) { const a = j.ahora - Date.now(); if (Math.abs(a - desfase) > 1500) desfase = a; }
   return j;
 }
@@ -63,7 +65,7 @@ function recibir(r, n) {
   const d = leer();
   if (r.carta) { d.carta = r.carta; limpiarFotos(r.carta); }
   if (r.carta_version !== undefined) d.cartaVersion = r.carta_version;
-  if (r.mesas) Object.assign(d, { mesas: r.mesas, version: r.version, limites: r.limites, prom: r.prom || 0 });
+  if (r.mesas) Object.assign(d, { mesas: r.mesas, version: r.version, limites: r.limites, prom: r.prom || 0, garzones: r.garzones || [], hayClave: r.hay_clave, yo: r.yo });
   guardar(d);
 }
 function limpiarFotos(carta) {
@@ -82,7 +84,7 @@ const totalMesa = m => vivos(m).reduce((s, p) => s + suma(p.items), 0);
 const espera = t => { const n = Math.max(0, Math.floor((ahora() - t) / MIN)); return n < 1 ? 'recién' : n + ' min'; };
 const minutos = t => Math.max(0, Math.floor((ahora() - t) / MIN));
 const pendientes = m => m.pedidos.filter(p => p.estado !== 'entregado' && p.estado !== 'anulado');
-const NIVEL = { alto: 'Atrasada', medio: 'Atención', bien: 'A tiempo', servida: 'Servida', libre: 'Libre' };
+const NIVEL = { alto: 'Atrasada', medio: 'Atención', bien: 'A tiempo', servida: 'Por cobrar', libre: 'Libre' };
 /* El reloj de una mesa parte con su pedido más antiguo sin entregar. */
 function situacion(d, m, filtro = 'todo') {
   const pen = pendientes(m).filter(p => filtro === 'todo' || p.items.some(i => i.lugar === filtro)).sort((a, b) => a.hora - b.hora), p = pen[0];
@@ -129,7 +131,7 @@ function seguro(clave) { if (ui.seguro === clave) { ui.seguro = null; return tru
 let hojaPrevia = '', htmlPrevio = '', rutaPrevia = null;
 const recordar = z => { const a = document.activeElement; return z.contains(a) && a.dataset?.a ? `[data-a="${a.dataset.a}"][data-x="${a.dataset.x ?? ''}"]` : null; };
 function pintarHoja() {
-  document.body.classList.toggle('conmesa', ui.vista === 'mesa');
+  document.body.classList.toggle('conmesa', ui.vista === 'mesa' || ui.vista === 'pago');
   if (!ui.vista) { if (hoja.open) hoja.close(); return; }
   const html = `<div class="pap">${HOJAS[ui.vista](leer())}</div>`;
   if (hoja.open && html === hojaPrevia) return;

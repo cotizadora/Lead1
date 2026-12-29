@@ -250,3 +250,28 @@ body.sinred{padding-top:44px}
 .eligen b{white-space:nowrap;font-size:20px}.eligen span{min-width:0;overflow-wrap:anywhere}
 .veli{margin:18px 0;padding:12px 14px;border:2px dashed var(--bronce);border-radius:4px}.veli h3{margin:0}.veli p{margin:2px 0 8px;font-weight:700}
 .it>[data-a=nota]{flex-basis:100%;text-align:left;padding:0}
+
+/* garzones y pagos */
+.gb{display:grid;grid-template-columns:1fr auto;gap:2px 12px;align-items:center;width:100%;padding:10px 14px;text-align:left;border-radius:4px;box-shadow:inset 0 0 0 2px var(--bronce)}
+.gb .bn{font-weight:700;font-size:20px;overflow-wrap:anywhere}.gb em{font-style:normal;font-size:16px;font-weight:700;background:var(--dorado);color:var(--tinta);padding:1px 8px;border-radius:3px;margin-left:8px;white-space:nowrap}
+.gb>b{font-size:22px;font-variant-numeric:tabular-nums}.gb small{grid-column:1/-1;font-size:16px}.gb .lnk{grid-column:1/-1;justify-self:start}
+.riel{grid-column:1/-1;display:block;height:20px;background:#00000026;border-radius:2px;overflow:hidden}
+.zona .riel{background:#ffffff1c}
+.riel i{display:block;height:100%;min-width:3px;background:repeating-linear-gradient(-45deg,var(--rojo) 0 9px,var(--dorado) 9px 18px);transition:width .4s}
+.gb[aria-pressed=true],.gb.yo{box-shadow:inset 0 0 0 3px var(--dorado)}
+.reparto,.asigna{display:grid;gap:8px}.reparto{margin-top:12px}.asigna{padding:10px 0 16px}.asigna h3{margin:0 0 2px}
+.atiende{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:19px}
+.m .quien{font-weight:700}
+.qrg{width:220px;background:#fff;margin:14px 0}.qrg svg{display:block;width:100%;height:auto}.enlace{overflow-wrap:anywhere}
+.mio{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:52px;margin-top:8px;padding:8px 14px;text-align:left;border-radius:4px;box-shadow:inset 0 0 0 2px var(--bronce)}.mio b{font-size:24px}
+.eligen .der{margin-left:auto;font-weight:700}
+.marcar .espera{display:flex;align-items:center;gap:14px;min-height:60px;padding:8px 16px;border-radius:4px;font-weight:700;font-size:21px;border:2px dashed var(--bronce)}
+.visto{font-style:normal;color:#2c6b3c;font-weight:700}
+.fp{display:flex;justify-content:space-between;gap:14px;padding:7px 0;font-size:19px}.fp b{white-space:nowrap}.fp.gr{font-size:25px;font-weight:700}
+.cobro h3{margin:14px 0 8px}.cobro .fp.gr{border-top:2px dashed var(--bronce);margin-top:10px}
+.opc{display:grid;gap:8px}.opc.dos{grid-template-columns:1fr 1fr}
+.opc button{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:54px;padding:8px 14px;text-align:left;font-weight:700;font-size:19px;border-radius:4px;box-shadow:inset 0 0 0 2px var(--bronce)}
+.opc [aria-pressed=true]{background:#2c6b3c;color:#fff3d9;box-shadow:none}
+.cobro .campo{font-size:24px;font-weight:700;margin-bottom:8px}.corto{width:110px}.cobro .fila2 b{font-size:22px}
+.fijo{display:contents}
+.pagado{padding:12px 0;border-bottom:1px solid #8e714666}.pagado p{display:flex;justify-content:space-between;gap:12px;font-size:19px;margin:0}.pagado small{font-size:16px;display:block}

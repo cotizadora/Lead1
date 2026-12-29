@@ -3,8 +3,8 @@
 Object.assign(ui, { filtro: 'todo', tab: 'mapa', forma: null, voz: false });
 
 /* ---------- acceso ----------
-   La clave no se guarda: solo su huella (PBKDF2). En la maqueta vive en este equipo;
-   en el piloto debe revisarla el servidor, porque una página sola no puede proteger datos. */
+   La clave no se guarda: solo su huella (PBKDF2). Por ahora vive en este equipo;
+   con base de datos debe revisarla el servidor, porque una página sola no puede proteger datos. */
 const INICIAL = { sal: '25e9b52512f3e7a20137d8e48c371da4', huella: 'efd6bb3a7780f921ddbe22954f5f6380502987dc0df7477fe4b3485a59957872' };
 const CLAVE_ADMIN = 'entre-cristales-acceso', SESION = 'entre-cristales-sesion';
 const acceso = () => { try { return JSON.parse(localStorage.getItem(CLAVE_ADMIN)) || INICIAL; } catch (e) { return INICIAL; } };
@@ -14,65 +14,95 @@ async function huella(clave, sal) {
   return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', iterations: 310000, salt: Uint8Array.from(sal.match(/../g), x => parseInt(x, 16)) }, k, 256));
 }
 const claveBuena = async c => { const a = acceso(); return await huella(c, a.sal) === a.huella; };
-const dentro = () => sessionStorage.getItem(SESION) === acceso().huella;
+const dentro = () => (sessionStorage.getItem(SESION) || localStorage.getItem(SESION)) === acceso().huella;
+function abrirSesion(queda) { sessionStorage.setItem(SESION, acceso().huella); if (queda) localStorage.setItem(SESION, acceso().huella); }
+
+/* ---------- instalación ----------
+   Solo se ofrece si el navegador confirma que se puede y que aún no está instalada. En iPhone
+   no existe ese aviso, así que ahí se explican los pasos. */
+const INSTALADA = 'entre-cristales-instalada';
+let instalador = null, yaEsta = localStorage.getItem(INSTALADA) === '1';
+const comoApp = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const esIPhone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const puedeInstalar = () => !comoApp() && !yaEsta && (!!instalador || esIPhone);
+function recordarInstalada() { yaEsta = true; localStorage.setItem(INSTALADA, '1'); }
+if (comoApp()) recordarInstalada();
+/* Si el navegador vuelve a ofrecerla es porque la desinstalaron. */
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); instalador = e; yaEsta = false; localStorage.removeItem(INSTALADA); pintar(); });
+addEventListener('appinstalled', () => { instalador = null; recordarInstalada(); pintar(); avisar('Panel instalado. Búscalo con su ícono'); });
+navigator.getInstalledRelatedApps?.().then(l => { if (l.length) { instalador = null; recordarInstalada(); pintar(); } }).catch(() => { });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
+navigator.storage?.persist?.().catch(() => { });
 const campoClave = (id, nombre, texto, auto) => `<label class="et" for="${id}">${texto}</label><input class="campo" type="password" id="${id}" name="${nombre}" autocomplete="${auto}" autocapitalize="none" spellcheck="false" maxlength="60">`;
 const verClave = '<label class="op"><input type="checkbox" data-ver>Mostrar lo que escribo</label>';
 function vEntrada() {
-  return `<div class="entrada"><img src="${RAIZ}img/emblema.webp" width="560" height="571" alt="Entre Cristales Bar"><h1>Panel del local</h1><form data-f="entrar" novalidate><input type="text" name="usuario" value="administrador" autocomplete="username" hidden>${campoClave('c-e', 'clave', 'Contraseña', 'current-password')}${verClave}<button class="btn ancho">Entrar</button></form></div>`;
+  return `<div class="entrada"><img src="${RAIZ}img/emblema.webp" width="560" height="571" alt="Entre Cristales Bar"><h1>Panel del local</h1><form data-f="entrar" novalidate><input type="text" name="usuario" value="administrador" autocomplete="username" hidden>${campoClave('c-e', 'clave', 'Contraseña', 'current-password')}${verClave}<label class="op"><input type="checkbox" name="queda">No volver a pedirla en este equipo</label><button class="btn ancho">Entrar</button></form>${puedeInstalar() ? '<button class="btn sec ancho" data-a="instalar">Instalar en este equipo</button>' : ''}</div>`;
 }
 
 /* ---------- vistas ---------- */
-const TABS = [['mapa', 'Mapa de mesas'], ['lista', 'Lista por espera'], ['carta', 'Productos y stock'], ['alertas', 'Ajustar alertas'], ['qr', 'QR para las mesas']];
+const TABS = [['mapa', 'Mesas'], ['lista', 'Pedidos con detalle'], ['carta', 'Productos y stock'], ['alertas', 'Tiempos y voz'], ['qr', 'QR para las mesas'], ['reinicio', 'Reiniciar mesas']];
+const LUGARES = { todo: 'Cocina y barra', cocina: 'Solo cocina', barra: 'Solo barra' };
 const menuPanel = () => `<nav class="lado" aria-label="Menú del panel">${TABS.map(([id, t]) => `<button data-a="tab" data-x="${id}" ${ui.tab === id ? 'aria-current="page"' : ''}>${t}</button>`).join('')}
-  <p>Mostrar pedidos de</p>${[['todo', 'Cocina y barra'], ['cocina', 'Solo cocina'], ['barra', 'Solo barra']].map(([f, t]) => `<button data-a="filtro" data-x="${f}" aria-pressed="${ui.filtro === f}">${t}</button>`).join('')}
-  <p>Mi acceso</p><button data-a="cambiarclave">Cambiar contraseña</button><button data-a="salir">Cerrar sesión</button></nav>`;
+  <p>Ver pedidos de</p>${Object.entries(LUGARES).map(([f, t]) => `<button data-a="filtro" data-x="${f}" aria-pressed="${ui.filtro === f}">${t}</button>`).join('')}
+  <p>Este equipo</p>${puedeInstalar() ? '<button class="insta" data-a="instalar">Instalar en este equipo</button>' : ''}<button data-a="cambiarclave">Cambiar contraseña</button><button data-a="salir">Cerrar sesión</button></nav>`;
 function vPanel(d) {
-  const V = { mapa: vMapa, lista: vLista, carta: vCarta, alertas: vAlertas, qr: vQR };
-  return `<div class="pan ${ui.tab === 'mapa' ? 'fijo' : ''}"><aside class="noimp"><img src="${RAIZ}img/logo.webp" width="900" height="199" alt="Entre Cristales Restobar">${menuPanel()}</aside>
+  const V = { mapa: vMapa, lista: vLista, carta: vCarta, alertas: vAlertas, qr: vQR, reinicio: vReinicio };
+  return `<div class="pan"><aside class="noimp"><img src="${RAIZ}img/logo.webp" width="900" height="199" alt="Entre Cristales Restobar">${menuPanel()}</aside>
   <div class="zona"><header class="top noimp"><img src="${RAIZ}img/logo.webp" width="900" height="199" alt="Entre Cristales Restobar"><button class="btn sec" data-a="menu">Menú</button></header>
-  ${ui.tab === 'mapa' || ui.tab === 'lista' ? vResumen(d) : `<h1 class="noimp">${TABS.find(t => t[0] === ui.tab)[1]}</h1>`}${V[ui.tab](d)}</div></div>`;
+  ${ui.tab === 'mapa' ? '' : `<h1 class="noimp">${TABS.find(t => t[0] === ui.tab)[1]}</h1>`}${ui.tab === 'mapa' || ui.tab === 'lista' ? vAvisos() : ''}${V[ui.tab](d)}</div></div>`;
 }
 
 const mesasDe = d => Object.entries(d.mesas).map(([n, m]) => ({ n, m, s: situacion(d, m, ui.filtro) }));
-function vResumen(d) {
-  const ms = mesasDe(d), cu = v => ms.filter(x => x.s.nivel === v).length;
-  const peor = ms.filter(x => x.s.p).sort((a, b) => a.s.p.hora - b.s.p.hora)[0], L = d.limites;
-  const prom = d.tiempos.length ? Math.round(d.tiempos.reduce((a, b) => a + b) / d.tiempos.length) : 0;
-  const alarma = peor && peor.s.nivel === 'alto';
-  return `${ui.voz ? '' : '<button class="btn voz" data-a="voz">Activar alertas con voz</button>'}
-  <button class="urge ${alarma ? 'alto' : ''}" data-a="mesa" data-x="${peor ? peor.n : ''}" ${peor ? '' : 'disabled'}>${peor ? `<b>${alarma ? 'Atender primero' : 'La que más espera'}: Mesa ${peor.n}</b><span>${peor.s.min} min</span>` : '<b>Nadie está esperando</b>'}</button>
-  <ul class="ley">${[['alto', L.alto + ' min o más'], ['medio', `${L.medio} a ${L.alto - 1} min`], ['bien', `Menos de ${L.medio}`]].map(([v, t]) => `<li class="${v}"><b>${cu(v)}</b> ${t}</li>`).join('')}<li class="prom">Entrega promedio: <b>${prom} min</b></li></ul>`;
+/* Solo aparece lo que la persona tiene que hacer o saber: instalar, activar la voz, o que hay un filtro puesto. */
+function vAvisos() {
+  return `${puedeInstalar() && !ui.luego ? '<div class="franja"><button class="btn" data-a="instalar">Instalar el panel en este equipo</button><button class="lnk" data-a="luego">Ahora no</button></div>' : ''}
+  ${ui.voz ? '' : '<button class="btn voz" data-a="voz">Activar avisos con voz</button>'}
+  ${ui.filtro === 'todo' ? '' : `<div class="franja filtro"><b>Estás viendo ${LUGARES[ui.filtro].toLowerCase()}</b><button class="lnk" data-a="filtro" data-x="todo">Ver todo</button></div>`}`;
 }
+/* Tres grupos, de lo urgente a lo tranquilo. Siempre están las mesas todas. */
 function vMapa(d) {
-  return `<div class="mapa">${mesasDe(d).map(({ n, m, s }) => {
-    const nu = s.pen.some(p => p.estado === 'nuevo');
-    return `<button class="m ${s.nivel}" data-a="mesa" data-x="${n}"><span class="nm">Mesa ${n}</span>${s.p ? `<span class="mi">${s.min}<small> min</small></span><span class="hr">Pidió ${reloj(s.p.hora)}</span>` : `<span class="li">${NIVEL[s.nivel]}</span>`}${m.llama ? '<span class="et2 lla">Te llama</span>' : nu ? '<span class="et2">Sin informar</span>' : s.p ? `<span class="ni">${s.p.estado === 'lista' ? 'Lista' : ESTADOS[s.p.estado]}</span>` : ''}</button>`;
-  }).join('')}</div>`;
+  const ms = mesasDe(d), desde = x => Math.min(x.s.p?.hora ?? Infinity, x.m.llama || Infinity);
+  const hacer = ms.filter(x => x.s.p || x.m.llama).sort((a, b) => desde(a) - desde(b)), resto = ms.filter(x => !hacer.includes(x));
+  const con = resto.filter(x => vivos(x.m).length), libres = resto.filter(x => !vivos(x.m).length), tarde = hacer.filter(x => x.s.nivel === 'alto').length;
+  const chicas = l => `<div class="chicas">${l.map(x => `<button class="m ${vivos(x.m).length ? 'servida' : 'libre'}" data-a="mesa" data-x="${x.n}" aria-label="Mesa ${x.n}">${x.n}</button>`).join('')}</div>`;
+  return `<section class="gm"><h1>${hacer.length ? 'Por atender: ' + hacer.length : 'Todo al día'}</h1>${tarde ? `<p class="tarde">${tarde === 1 ? '1 mesa atrasada' : tarde + ' mesas atrasadas'}</p>` : hacer.length ? '' : '<p>Los pedidos nuevos aparecen aquí solos.</p>'}
+  ${hacer.length ? `<div class="mapa">${hacer.map(({ n, m, s }) => `<button class="m ${s.p ? s.nivel : 'sola'}" data-a="mesa" data-x="${n}"><span class="nm">Mesa ${n}</span>${s.p ? `<span class="mi">${s.min}<small> min</small></span><span class="ni">${ESTADOS[s.p.estado]}</span><span class="hr">Pidió ${reloj(s.p.hora)}</span>` : ''}${m.llama ? '<span class="et2">Te llama</span>' : ''}</button>`).join('')}</div>` : ''}</section>
+  ${con.length ? `<section class="gm"><h2>Servidas, falta cobrar: ${con.length}</h2>${chicas(con)}</section>` : ''}
+  ${libres.length ? `<section class="gm"><h2>Libres: ${libres.length}</h2>${chicas(libres)}</section>` : ''}`;
 }
 function vLista(d) {
   const ms = mesasDe(d).filter(x => x.s.p || x.m.llama).sort((a, b) => Math.min(a.s.p?.hora ?? Infinity, a.m.llama || Infinity) - Math.min(b.s.p?.hora ?? Infinity, b.m.llama || Infinity));
-  if (!ms.length) return '<p style="padding:20px 0">Nadie está esperando.</p>';
+  if (!ms.length) return '<p class="vacia">Nadie está esperando.</p>';
   return `<div class="mesas">${ms.map(({ n, m, s }) => `<article class="tk ${s.nivel}"><header><h2>Mesa ${n}</h2><span>${s.p ? s.min + ' min' : NIVEL[s.nivel]}</span></header>
-    ${m.llama ? `<button class="llama" data-a="atendida" data-x="${n}">Te llama. Marcar como visto</button>` : ''}
+    ${m.llama ? `<button class="llama" data-a="atendida" data-x="${n}">Esta mesa te llama. Tocar cuando vayas</button>` : ''}
     ${s.pen.map(p => `<div class="ped"><p>Pidió a las ${reloj(p.hora)}, hace ${minutos(p.hora)} min</p><p class="dem">${ESTADOS[p.estado]}</p><ul>${p.items.filter(i => ui.filtro === 'todo' || i.lugar === ui.filtro).map(i => `<li><b>${i.cant}</b> ${esc(i.nombre)}${detalle(i) ? `<small>${detalle(i)}</small>` : ''}</li>`).join('')}</ul>
     <button class="btn ${p.estado === 'nuevo' ? '' : 'sec'} ancho" data-a="estado" data-x="${n}|${p.id}|${siguiente(p.estado)}">${MARCAR[siguiente(p.estado)]}</button></div>`).join('')}
-    <button class="lnk" data-a="mesa" data-x="${n}">Ver todas las opciones</button></article>`).join('')}</div>`;
+    <button class="lnk" data-a="mesa" data-x="${n}">Abrir la mesa</button></article>`).join('')}</div>`;
 }
 function vAlertas(d) {
-  const L = d.limites;
-  return `<div class="ed aj"><section><h2>Amarillo desde</h2><p>La mesa necesita atención.</p><div class="fila2">${cant('medio', '', L.medio)}<span>minutos</span></div></section>
-  <section><h2>Rojo y voz desde</h2><p>Se avisa con voz y se repite cada 5 minutos hasta entregar.</p><div class="fila2">${cant('alto', '', L.alto)}<span>minutos</span></div></section>
-  <section><h2>Voz</h2><p>${ui.voz ? 'Las alertas con voz están activadas en esta pantalla.' : 'Las alertas con voz están apagadas.'}</p><div class="fila2"><button class="btn ${ui.voz ? 'sec' : ''}" data-a="voz">${ui.voz ? 'Apagar la voz' : 'Activar alertas con voz'}</button><button class="btn sec" data-a="probar">Probar la voz</button></div></section></div>`;
+  const L = d.limites, prom = d.tiempos.length ? Math.round(d.tiempos.reduce((a, b) => a + b) / d.tiempos.length) : 0;
+  return `<div class="ed aj"><section><h2><i class="punto medio"></i>Se pone amarilla a los</h2><div class="fila2">${cant('medio', '', L.medio)}<span>minutos</span></div></section>
+  <section><h2><i class="punto alto"></i>Se pone roja a los</h2><div class="fila2">${cant('alto', '', L.alto)}<span>minutos</span></div><p>Desde ahí la voz avisa cada 5 minutos, hasta que marques entregada.</p></section>
+  <section><h2>Avisos con voz: ${ui.voz ? 'encendidos' : 'apagados'}</h2><div class="fila2"><button class="btn ${ui.voz ? 'sec' : ''}" data-a="voz">${ui.voz ? 'Apagar la voz' : 'Encender la voz'}</button><button class="btn sec" data-a="probar">Probar</button></div></section>
+  ${prom ? `<section><h2>Entrega promedio: ${prom} min</h2></section>` : ''}</div>`;
+}
+function vReinicio() {
+  const b = (id, a, t, clase) => `<button class="btn ancho ${clase}" data-a="${a}">${ui.seguro === id ? 'Toca otra vez para confirmar' : t}</button>`;
+  return `<div class="ed aj"><section><h2>Dejar todas las mesas libres</h2><p>Borra pedidos, cuentas y llamados. Los productos quedan igual. Úsalo al empezar el turno.</p>${b('rm', 'reiniciarmesas', 'Reiniciar las mesas', '')}</section>
+  <section><h2>Mostrar cómo funciona</h2><p>Llena las mesas con pedidos inventados para una presentación. Reemplaza los pedidos que haya.</p>${b('re', 'cargarejemplo', 'Cargar pedidos de ejemplo', 'sec')}</section>
+  <section><h2>Volver a la carta original</h2><p>Borra los cambios que hiciste en productos, precios y fotos.</p>${b('rc', 'reiniciarcarta', 'Restaurar la carta', 'sec')}</section></div>`;
 }
 
+/* Primero las categorías; al tocar una, sus productos. */
 function vCarta(d) {
-  return `<div class="ed"><p>Lo que cambies aquí aparece de inmediato en la carta del cliente. Toca un producto para cambiar su foto, nombre, precio o sabores.</p>
-  <button class="btn ancho" data-a="nuevo" data-x="">Agregar producto</button>
-  ${d.carta.map(k => `<section class="grupo"><div class="cat"><h2>${esc(k.nombre)}</h2><button class="lnk" data-a="editacat" data-x="${k.id}">Editar categoría</button></div><ul class="lista">${k.productos.map(p => {
+  const k = d.carta.find(c => c.id === ui.cat);
+  if (!k) return `<div class="ed"><p>Toca una categoría para cambiar sus productos. El cliente ve los cambios de inmediato.</p><div class="menu cats">${d.carta.map(c => { const n = c.productos.length, no = c.productos.filter(p => !seVende(p)).length; return `<button data-a="cat" data-x="${c.id}"><span>${esc(c.nombre)}<small>${n === 1 ? '1 producto' : n + ' productos'}${no ? `, ${no === 1 ? '1 agotado' : no + ' agotados'}` : ''}</small></span><b aria-hidden="true">›</b></button>`; }).join('')}</div>
+  <div class="grupo pila"><button class="btn sec ancho" data-a="nuevacat">Crear una categoría</button></div></div>`;
+  return `<div class="ed"><button class="volver" data-a="cat" data-x=""><span aria-hidden="true">‹</span> Todas las categorías</button><div class="cat"><h2>${esc(k.nombre)}</h2><button class="lnk" data-a="editacat" data-x="${k.id}">Editar categoría</button></div>
+  <p class="guia">Toca el producto para editarlo, o el botón de la derecha si se acabó.</p><ul class="lista">${k.productos.map(p => {
     const no = p.ops.filter(o => !o.hay).map(o => o.n);
-    return `<li class="${seVende(p) ? '' : 'nohay'}">${mini(p)}<button class="ver" data-a="edita" data-x="${p.id}"><span>${esc(p.nombre)}</span><span class="precio">${pesos(p.precio)}</span>${p.ops.length ? `<em>${esc(opsHay(p).join(', ') || 'Sin opciones en stock')}</em>` : ''}${no.length ? `<em class="falta">No hay: ${esc(no.join(', '))}</em>` : ''}</button><button class="sw" data-a="stock" data-x="${p.id}" aria-label="${esc(p.nombre)}: ${p.hay ? 'hay stock' : 'agotado'}. Cambiar">${p.hay ? 'Hay' : 'Agotado'}</button></li>`;
-  }).join('') || '<li><p style="padding:14px 0">Sin productos. El cliente no ve esta categoría.</p></li>'}</ul><button class="btn sec ancho" data-a="nuevo" data-x="${k.id}">Agregar en ${esc(k.nombre)}</button></section>`).join('')}
-  <div class="grupo pila"><button class="btn ancho" data-a="nuevacat">Crear una categoría</button><button class="btn sec ancho" data-a="reiniciar">${ui.seguro === 'rei' ? 'Toca otra vez: se borra lo que cambiaste' : 'Volver a los datos de ejemplo'}</button></div></div>`;
+    return `<li class="${seVende(p) ? '' : 'nohay'}">${mini(p)}<button class="ver" data-a="edita" data-x="${p.id}"><span>${esc(p.nombre)}</span><span class="precio">${pesos(p.precio)}</span>${no.length ? `<em class="falta">No hay: ${esc(no.join(', '))}</em>` : ''}</button><button class="sw" data-a="stock" data-x="${p.id}" aria-label="${esc(p.nombre)}: ${p.hay ? 'hay stock' : 'agotado'}. Cambiar">${p.hay ? 'Hay' : 'Agotado'}</button></li>`;
+  }).join('') || '<li><p style="padding:14px 0">Sin productos. El cliente no ve esta categoría.</p></li>'}</ul><div class="grupo pila"><button class="btn ancho" data-a="nuevo" data-x="${k.id}">Agregar producto</button></div></div>`;
 }
 
 const PUBLICA = 'https://cotizadora.github.io/Lead1/';
@@ -90,6 +120,7 @@ const titulo = () => 'Panel, Entre Cristales';
 /* ---------- hojas ---------- */
 Object.assign(HOJAS, {
   menu() { return tit('Menú') + menuPanel(); },
+  instalar() { return tit('Instalar en tu iPhone') + '<ol class="guiaios"><li>Abre esta página en Safari.</li><li>Toca el botón <b>Compartir</b>, el cuadrado con una flecha hacia arriba.</li><li>Elige <b>Agregar a inicio</b> y toca <b>Agregar</b>.</li></ol><button type="button" class="btn ancho" data-a="cerrar">Entendido</button>'; },
   editar(d) {
     const f = ui.edit;
     return tit(f.id ? 'Editar producto' : 'Producto nuevo') + `<form data-f="guardar" novalidate>
@@ -118,11 +149,11 @@ Object.assign(HOJAS, {
     return `<header class="mcab ${nivel}"><h2>Mesa ${n}</h2><b>${p ? minutos(p.hora) + ' min' : NIVEL[s.nivel]}</b></header><div class="mcu">`
     + (m.llama ? `<button class="llama" data-a="atendida" data-x="${n}">Esta mesa te llama<span>Ya fui</span></button>` : '')
     + (cuenta ? vCuenta(n, m, pen) : vComanda(n, m, p, pen))
-    + `</div><footer class="mpie"><button class="btn sec" data-a="cerrar">Volver al mapa</button>${sig ? `<button class="btn" data-a="mesa" data-x="${sig.n}">Ir a mesa ${sig.n}<small>${sig.s.p ? sig.s.min + ' min' : 'te llama'}</small></button>` : ''}</footer>`;
+    + `</div><footer class="mpie"><button class="btn sec" data-a="cerrar">Volver a las mesas</button>${sig ? `<button class="btn" data-a="mesa" data-x="${sig.n}">Ir a mesa ${sig.n}<small>${sig.s.p ? sig.s.min + ' min' : 'te llama'}</small></button>` : ''}</footer>`;
   },
   clave() {
     return tit('Cambiar contraseña') + `<form data-f="nuevaclave" novalidate><input type="text" name="usuario" value="administrador" autocomplete="username" hidden>${campoClave('c-a', 'actual', 'Contraseña actual', 'current-password')}${campoClave('c-n', 'nueva', 'Contraseña nueva (8 letras o números como mínimo)', 'new-password')}${campoClave('c-r', 'repite', 'Repite la contraseña nueva', 'new-password')}${verClave}
-    <p class="nota">Anótala en un lugar seguro. En esta maqueta el cambio vale solo en este equipo.</p><button class="btn ancho">Guardar contraseña</button></form>`;
+    <p class="nota">Anótala en un lugar seguro. Por ahora el cambio vale solo en este equipo.</p><button class="btn ancho">Guardar contraseña</button></form>`;
   }
 });
 const FIN = p => p.estado === 'entregado' || p.estado === 'anulado';
@@ -150,6 +181,30 @@ function vCuenta(n, m, pen) {
 }
 let audio;
 function campana() { try { audio ??= new AudioContext(); audio.resume(); [880, 1175].forEach((f, i) => { const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * .18; o.frequency.value = f; g.gain.setValueAtTime(.25, t); g.gain.exponentialRampToValueAtTime(.001, t + .5); o.connect(g).connect(audio.destination); o.start(t); o.stop(t + .5); }); } catch (e) { } }
+/* Pedidos inventados para mostrar cómo funciona el panel. Usa la carta original: por eso revisa que el producto exista. */
+function pedidosEjemplo() {
+  const it = (id, ...r) => PROD[id] && item(id, ...r), t = Date.now(), m = mesasLibres();
+  const p = (mesa, min, estado, items, fin) => {
+    items = items.filter(Boolean); if (!items.length) return;
+    m[mesa].pedidos.push({ id: mesa + '-' + min, hora: t - min * MIN, estado, items, fin: fin ? t - fin * MIN : 0 });
+  };
+  p(2, 38, 'entregado', [it('p01', 1), it('p13', 3)], 25);
+  p(2, 6.2, 'preparando', [it('p13', 2), it('p08', 1)]);
+  p(3, 9.6, 'preparando', [it('p04', 1), it('p17', 2)]);
+  p(4, 14.3, 'informada', [it('p02', 2, '', 'uno sin mayo'), it('p12', 1, 'Coca-Cola'), it('p34', 1)]);
+  p(5, 52, 'entregado', [it('p21', 2), it('p05', 1)], 43);
+  p(8, 3.1, 'preparando', [it('p26', 2), it('p07', 1)]);
+  p(9, 21.4, 'preparando', [it('p07', 1), it('p29', 2, 'Aperol + tónica')]);
+  p(11, 1.2, 'nuevo', [it('p15', 4), it('p06', 1)]);
+  p(14, 12.5, 'lista', [it('p01', 1), it('p13', 4)]);
+  p(16, 2.4, 'informada', [it('p11', 3), it('p12', 3, 'Sprite')]);
+  p(19, 7.3, 'preparando', [it('p32', 2), it('p05', 1)]);
+  p(22, 0.5, 'nuevo', [it('p24', 1, 'Margarita simple'), it('p13', 1)]);
+  p(23, 31, 'entregado', [it('p03', 2), it('p16', 2)], 19);
+  m[5].llama = t - 1 * MIN;
+  return { mesas: m, tiempos: [13, 9, 11, 8] };
+}
+
 /* ---------- alertas con voz ---------- */
 function hablar(t) {
   campana(); navigator.vibrate?.(300);
@@ -233,8 +288,18 @@ Object.assign(ACC, {
   repetir(x) { const [n, id] = x.split('|'), p = leer().mesas[n].pedidos.find(p => p.id === id); if (p) hablar(frase(n, minutos(p.hora), p.estado)); },
   anular(x) { const [n, id] = x.split('|'); if (seguro(id)) cambiar(d => { const p = d.mesas[n].pedidos.find(p => p.id === id); if (p) p.estado = 'anulado'; }); },
   cerrarmesa(x) { if (seguro('m' + x)) { ui.vista = null; cambiar(d => d.mesas[x] = { pedidos: [], llama: 0 }); avisar('Mesa ' + x + ' libre'); } },
-  tab(x) { ui.tab = x; ui.vista = null; pintar(); scrollTo(0, 0); }, filtro(x) { ui.filtro = x; ui.vista = null; if (ui.tab !== 'lista') ui.tab = 'mapa'; pintar(); },
-  reiniciar() { if (seguro('rei')) { cambiar(d => Object.assign(d, ejemplo())); Object.keys(localStorage).filter(k => k.startsWith(FOTO_LOCAL)).forEach(k => localStorage.removeItem(k)); avisar('Datos de ejemplo cargados'); } },
+  tab(x) { ui.tab = x; ui.vista = null; ui.cat = null; ui.seguro = null; pintar(); scrollTo(0, 0); }, filtro(x) { ui.filtro = x; ui.vista = null; if (ui.tab !== 'lista') ui.tab = 'mapa'; pintar(); scrollTo(0, 0); },
+  reiniciarmesas() { if (seguro('rm')) { cambiar(d => { d.mesas = mesasLibres(); d.tiempos = []; }); ui.tab = 'mapa'; pintar(); scrollTo(0, 0); avisar('Todas las mesas quedaron libres'); } },
+  cargarejemplo() { if (seguro('re')) { cambiar(d => Object.assign(d, pedidosEjemplo())); if (ui.voz) vigilar(true); ui.tab = 'mapa'; pintar(); scrollTo(0, 0); avisar('Pedidos de ejemplo cargados'); } },
+  reiniciarcarta() { if (seguro('rc')) { cambiar(d => { d.carta = cartaInicial(); }); Object.keys(localStorage).filter(k => k.startsWith(FOTO_LOCAL)).forEach(k => localStorage.removeItem(k)); avisar('Carta original restaurada'); } },
+  cat(x) { ui.cat = x || null; pintar(); scrollTo(0, 0); },
+  luego() { ui.luego = true; pintar(); },
+  async instalar() {
+    if (!instalador) { ui.vista = 'instalar'; return pintarHoja(); }
+    ui.vista = null; pintarHoja(); const i = instalador; i.prompt();
+    if ((await i.userChoice).outcome === 'accepted') { instalador = null; recordarInstalada(); }
+    pintar();
+  },
   imprimir(x) { document.body.classList.toggle('una', !!x); $('.qrc.sola')?.classList.remove('sola'); if (x) $('#qr' + x).parentNode.classList.add('sola'); print(); },
   stock(x) { cambiar(d => d.carta.forEach(c => c.productos.forEach(p => { if (p.id === x) p.hay = !p.hay; }))); avisar(PROD[x].nombre + (PROD[x].hay ? ': hay' : ': agotado')); },
   nuevo(x) { ui.edit = { nombre: '', precio: '', desc: '', cat: x || leer().carta[0]?.id, ops: [] }; if (!ui.edit.cat) return avisar('Primero crea una categoría'); ui.vista = 'editar'; pintarHoja(); },
@@ -246,10 +311,10 @@ Object.assign(ACC, {
   nuevacat() { ui.edit = { nombre: '', lugar: 'barra' }; ui.vista = 'categoria'; pintarHoja(); },
   editacat(x) { const c = leer().carta.find(c => c.id === x); ui.edit = { id: x, nombre: c.nombre, lugar: c.lugar }; ui.seguro = null; ui.vista = 'categoria'; pintarHoja(); },
   subir(x) { tomar(); cambiar(d => { const i = d.carta.findIndex(c => c.id === x); if (i > 0) d.carta.splice(i - 1, 0, d.carta.splice(i, 1)[0]); }); avisar('Subió un lugar'); },
-  borrarcat(x) { tomar(); if (seguro('k' + x)) { ui.vista = null; cambiar(d => d.carta = d.carta.filter(c => c.id !== x)); avisar('Categoría eliminada'); } },
+  borrarcat(x) { tomar(); if (seguro('k' + x)) { ui.vista = null; ui.cat = null; cambiar(d => d.carta = d.carta.filter(c => c.id !== x)); avisar('Categoría eliminada'); } },
   quitarfoto() { tomar(); ui.edit.fotoNueva = ''; pintarHoja(); },
   cambiarclave() { ui.vista = 'clave'; pintarHoja(); },
-  salir() { sessionStorage.removeItem(SESION); if (ui.voz) ACC.voz(); ui.vista = null; ui.tab = 'mapa'; pintar(); scrollTo(0, 0); }
+  salir() { sessionStorage.removeItem(SESION); localStorage.removeItem(SESION); if (ui.voz) ACC.voz(); ui.vista = null; ui.tab = 'mapa'; pintar(); scrollTo(0, 0); }
 });
 function mover(x, v) {
   const q = x.split('|')[0];
@@ -277,7 +342,7 @@ Object.assign(FORMAS, {
   guardarcat() {
     tomar(); const f = ui.edit; if (!f.nombre) { $('#k-n').focus(); return avisar('Falta el nombre'); }
     ui.vista = null;
-    cambiar(d => { const c = d.carta.find(c => c.id === f.id); if (c) Object.assign(c, { nombre: f.nombre, lugar: f.lugar }); else d.carta.push({ id: cid(), nombre: f.nombre, lugar: f.lugar, productos: [] }); });
+    cambiar(d => { const c = d.carta.find(c => c.id === f.id); if (c) Object.assign(c, { nombre: f.nombre, lugar: f.lugar }); else d.carta.push({ id: ui.cat = cid(), nombre: f.nombre, lugar: f.lugar, productos: [] }); });
     avisar('Categoría guardada');
   },
   async entrar(form) {
@@ -285,7 +350,7 @@ Object.assign(FORMAS, {
     b.disabled = true;
     const bien = await claveBuena(i.value); b.disabled = false;
     if (!bien) { i.select(); return avisar('Esa contraseña no es'); }
-    aviso.classList.remove('ver'); sessionStorage.setItem(SESION, acceso().huella); pintar(); scrollTo(0, 0);
+    aviso.classList.remove('ver'); abrirSesion(form.elements.queda.checked); pintar(); scrollTo(0, 0);
   },
   async nuevaclave(form) {
     const e = form.elements, b = form.querySelector('.btn');
@@ -295,7 +360,7 @@ Object.assign(FORMAS, {
     if (!await claveBuena(e.actual.value)) { b.disabled = false; e.actual.select(); return avisar('La contraseña actual no es esa'); }
     const sal = hex(crypto.getRandomValues(new Uint8Array(16))), a = { sal, huella: await huella(e.nueva.value, sal) };
     try { localStorage.setItem(CLAVE_ADMIN, JSON.stringify(a)); } catch (x) { b.disabled = false; return avisar('Este equipo no dejó guardar el cambio'); }
-    sessionStorage.setItem(SESION, a.huella); ui.vista = null; pintarHoja(); avisar('Contraseña cambiada');
+    abrirSesion(!!localStorage.getItem(SESION)); ui.vista = null; pintarHoja(); avisar('Contraseña cambiada');
   }
 });
 document.addEventListener('change', async e => {

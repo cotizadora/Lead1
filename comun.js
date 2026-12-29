@@ -1,9 +1,9 @@
 'use strict';
-/* Maqueta: los pedidos se guardan en el navegador (localStorage) y se avisan
+/* Los pedidos se guardan en el navegador (localStorage) y se avisan
    entre pestañas del mismo equipo. El piloto necesita una base de datos. */
 /* Carpeta raíz del sitio, para que el panel encuentre las imágenes desde admin/. */
 const RAIZ = document.documentElement.dataset.raiz || '';
-const CLAVE = 'entre-cristales-v3', MESAS = 24, MIN = 60000;
+const CLAVE = 'entre-cristales-v4', CLAVE_ANTES = 'entre-cristales-v3', MESAS = 24, MIN = 60000;
 const $ = s => document.querySelector(s);
 const app = $('#app'), hoja = $('#hoja'), aviso = $('#aviso');
 const esc = t => String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -31,31 +31,17 @@ const paraCliente = e => e === 'informada' ? 'nuevo' : e;
 /* ---------- datos ---------- */
 let memoria = null;
 function item(id, cant, op = '', nota = '') { return { id, nombre: PROD[id].nombre, precio: PROD[id].precio, lugar: PROD[id].lugar, cant, op, nota }; }
-function ejemplo() {
-  const t = Date.now(), m = {}, carta = cartaInicial();
-  indexar(carta);
-  for (let i = 1; i <= MESAS; i++) m[i] = { pedidos: [], llama: 0 };
-  const p = (mesa, min, estado, items, fin) => m[mesa].pedidos.push({ id: mesa + '-' + min, hora: t - min * MIN, estado, items, fin: fin ? t - fin * MIN : 0 });
-  p(2, 38, 'entregado', [item('p01', 1), item('p13', 3)], 25);
-  p(2, 6.2, 'preparando', [item('p13', 2), item('p08', 1)]);
-  p(3, 9.6, 'preparando', [item('p04', 1), item('p17', 2)]);
-  p(4, 14.3, 'informada', [item('p02', 2, '', 'uno sin mayo'), item('p12', 1, 'Coca-Cola'), item('p34', 1)]);
-  p(5, 52, 'entregado', [item('p21', 2), item('p05', 1)], 43);
-  p(8, 3.1, 'preparando', [item('p26', 2), item('p07', 1)]);
-  p(9, 21.4, 'preparando', [item('p07', 1), item('p29', 2, 'Aperol + tónica')]);
-  p(11, 1.2, 'nuevo', [item('p15', 4), item('p06', 1)]);
-  p(14, 12.5, 'lista', [item('p01', 1), item('p13', 4)]);
-  p(16, 2.4, 'informada', [item('p11', 3), item('p12', 3, 'Sprite')]);
-  p(19, 7.3, 'preparando', [item('p32', 2), item('p05', 1)]);
-  p(22, 0.5, 'nuevo', [item('p24', 1, 'Margarita simple'), item('p13', 1)]);
-  p(23, 31, 'entregado', [item('p03', 2), item('p16', 2)], 19);
-  m[5].llama = t - 1 * MIN;
-  return { mesas: m, carta, limites: { medio: 5, alto: 10 }, tiempos: [13, 9, 11, 8] };
+const mesasLibres = () => Object.fromEntries(Array.from({ length: MESAS }, (_, i) => [i + 1, { pedidos: [], llama: 0 }]));
+/* Parte con todas las mesas libres. Si venía de la versión anterior, conserva la carta y los ajustes. */
+function limpio() {
+  let antes = null;
+  try { antes = JSON.parse(localStorage.getItem(CLAVE_ANTES)); } catch (e) { }
+  return { mesas: mesasLibres(), carta: antes?.carta || cartaInicial(), limites: antes?.limites || { medio: 5, alto: 10 }, tiempos: [] };
 }
 function leer() {
   let d = null;
   try { const s = localStorage.getItem(CLAVE); if (s) d = JSON.parse(s); } catch (e) { }
-  if (!d) { if (!memoria) guardar(ejemplo()); d = memoria; }
+  if (!d) { if (!memoria) guardar(limpio()); d = memoria; }
   indexar(d.carta); return d;
 }
 function guardar(d) { memoria = d; indexar(d.carta); try { localStorage.setItem(CLAVE, JSON.stringify(d)); } catch (e) { } }

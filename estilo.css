@@ -238,12 +238,8 @@ fieldset{border:0;padding:0;margin:14px 0}legend,.et{font-weight:700;padding:0;m
 #red{position:fixed;z-index:8;left:0;right:0;top:0;background:var(--rojo);color:#fff;font-weight:700;text-align:center;padding:10px 16px}
 body.sinred{padding-top:44px}
 .elegido{display:flex;gap:14px;align-items:center;justify-content:space-between;width:100%;max-width:688px;margin:0 auto 8px;min-height:44px;text-align:left;color:var(--crema);font-weight:600}
-.elegido span{min-width:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.elegido u{white-space:nowrap}
 .carro{background:var(--pizarra);border-top:2px solid var(--bronce)}
 .volverse{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:4px 0 10px}.volverse .btn{padding:0 8px;min-height:50px;font-size:17px}
-.opciones{display:grid;gap:10px;margin-top:12px}
-.opciones button{min-height:60px;padding:10px 16px;text-align:left;font-size:21px;font-weight:700;border-radius:4px;box-shadow:inset 0 0 0 2px var(--bronce)}
-.opciones button:active{background:var(--rojo);color:#fff3d9}
 .it{flex-wrap:wrap}.it>.campo{flex-basis:100%}
 .eligen{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
 .eligen .m{min-height:60px;padding:10px 14px;text-align:left;display:flex;gap:14px;align-items:baseline;background:none;color:var(--crema);box-shadow:inset 0 0 0 2px var(--dorado)}
@@ -275,3 +271,15 @@ body.sinred{padding-top:44px}
 .cobro .campo{font-size:24px;font-weight:700;margin-bottom:8px}.corto{width:110px}.cobro .fila2 b{font-size:22px}
 .fijo{display:contents}
 .pagado{padding:12px 0;border-bottom:1px solid #8e714666}.pagado p{display:flex;justify-content:space-between;gap:12px;font-size:19px;margin:0}.pagado small{font-size:16px;display:block}
+/* ---------- carta: cantidades en la misma línea ---------- */
+.lista .mas{min-width:124px}.lista .cant{flex:none;gap:0;width:124px;justify-content:space-between}
+.cli .cant button{border-color:var(--crema);color:var(--crema)}.cli .cant b{font-size:20px}
+.lista li.con{flex-wrap:wrap}.tipos{flex-basis:100%;margin:0 0 12px;border-left:4px solid var(--rojo);padding-left:12px}
+.tipo{display:flex;align-items:center;gap:10px;min-height:60px}.tipo+.tipo{border-top:1px solid #8e714644}
+.tipo>span{flex:1;min-width:0;font-weight:600;font-size:18px;line-height:1.2;overflow-wrap:anywhere}.tipo em{font-style:normal;color:#d8bd8c}
+.cuantos{display:inline-block;min-width:30px;margin-left:10px;padding:0 8px;border-radius:15px;background:#fff3d9;color:var(--vino);text-align:center;font-variant-numeric:tabular-nums}
+.pidepie{position:sticky;bottom:0;display:flex;gap:10px;margin:0 -20px calc(-20px - env(safe-area-inset-bottom));padding:10px 20px calc(12px + env(safe-area-inset-bottom));background:var(--papel);border-top:2px solid var(--bronce)}
+.pidepie .btn{flex:1;min-height:56px;padding:6px 10px}
+@media(max-width:359px){.lista .mas{min-width:112px}.lista .cant{width:112px}}
+.it small{font-weight:600;color:var(--tinta)}.it{row-gap:2px}.it>[data-a=nota]{font-size:16px;padding:8px 0}
+.lista li.con .mini{margin-bottom:4px}

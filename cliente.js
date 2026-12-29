@@ -15,23 +15,33 @@ function vElegir() {
   return `<div class="cli elegir"><img src="img/emblema.webp" width="560" height="571" alt="Emblema de Entre Cristales"><h1>¿En qué mesa estás?</h1><p>Escanea el código QR de tu mesa o escribe su número.</p>
   <form data-f="mesa" novalidate><label class="et" for="nm">Número de mesa</label><input class="campo" id="nm" name="mesa" inputmode="numeric" maxlength="2" autocomplete="off"><button class="btn ancho">Entrar</button></form></div>`;
 }
+/* La cantidad se maneja siempre en la misma línea. Cada sabor o tipo tiene la suya. */
+const llevas = (id, op) => carro().filter(x => x.id === id && x.op === op).reduce((s, x) => s + x.cant, 0);
+function botonera(p, op = '') {
+  const q = llevas(p.id, op), x = esc(p.id + (op ? '|' + op : ''));
+  return q ? cant('prod', x, q) : `<button class="mas" data-a="${op ? 'opcion' : 'producto'}" data-x="${x}" aria-label="Agregar ${esc(p.nombre + (op ? ' ' + op : ''))}">Agregar</button>`;
+}
+function vProducto(p) {
+  const ag = !seVende(p), sub = ag ? 'Agotado por hoy' : p.desc;
+  const cab = `${mini(p)}<div class="ver"><span>${esc(p.nombre)}</span>${sub ? `<em>${esc(sub)}</em>` : ''}<span class="precio">${pesos(p.precio)}</span></div>`;
+  if (ag || directo(p)) return `<li class="${ag ? 'agot' : ''}">${cab}${ag ? '' : botonera(p)}</li>`;
+  const fila = (op, hay = true) => `<div class="tipo ${hay ? '' : 'agot'}"><span>${esc(op[0].toUpperCase() + op.slice(1))}</span>${hay ? botonera(p, op) : '<em>Agotado</em>'}</div>`;
+  if (p.ops.length) return `<li class="con">${cab}<div class="tipos">${p.ops.map(o => fila(o.n, o.hay)).join('')}</div></li>`;
+  const suyos = [...new Set(carro().filter(x => x.id === p.id).map(x => x.op))];
+  return `<li class="${suyos.length ? 'con' : ''}">${cab}${suyos.length ? `<div class="tipos">${suyos.map(o => fila(o)).join('')}<button class="lnk" data-a="producto" data-x="${esc(p.id)}">Agregar otro distinto</button></div>` : botonera(p)}</li>`;
+}
 function vCliente(d) {
   const n = mesaActual(), k = d.carta.find(c => c.id === ruta()[2]), ped = vivos(d.mesas[n]), ult = ped[ped.length - 1], c = nCarro();
   const cuerpo = k ? `<a class="volver" href="#/mesa/${n}"><span aria-hidden="true">‹</span> Volver a la carta</a>
-  <h1 class="cinta">${esc(k.nombre)}</h1><ul class="lista">${k.productos.map(({ id }) => {
-    const p = PROD[id], ag = !seVende(p), q = carro().filter(x => x.id === id).reduce((s, x) => s + x.cant, 0);
-    const sub = ag ? 'Agotado por hoy' : [p.desc, opsHay(p).join(', ')].filter(Boolean).join('. ');
-    return `<li class="${ag ? 'agot' : ''}">${mini(p)}<div class="ver"><span>${esc(p.nombre)}</span>${sub ? `<em>${esc(sub)}</em>` : ''}<span class="precio">${pesos(p.precio)}</span>${q && !directo(p) ? `<em class="llevas">Llevas ${q}</em>` : ''}</div>
-    ${ag ? '' : q && directo(p) ? cant('prod', id, q) : `<button class="mas" data-a="producto" data-x="${id}" aria-label="Agregar ${esc(p.nombre)}">Agregar</button>`}</li>`;
-  }).join('')}</ul><a class="btn sec ancho otra" href="#/mesa/${n}">Ver el resto de la carta</a>`
+  <h1 class="cinta">${esc(k.nombre)}</h1><ul class="lista">${k.productos.map(({ id }) => vProducto(PROD[id])).join('')}</ul><a class="btn sec ancho otra" href="#/mesa/${n}">Ver el resto de la carta</a>`
   : `<h1 class="preg">¿Qué quieres pedir?</h1><nav class="menu" aria-label="Carta">${d.carta.filter(k => k.productos.length).map(k => `<a href="#/mesa/${n}/${k.id}"><span>${esc(k.nombre)}<small>${k.productos.length === 1 ? '1 opción' : k.productos.length + ' opciones'}</small></span><b aria-hidden="true">›</b></a>`).join('')}</nav>
   <button class="btn sec ancho otra" data-a="llamar" ${d.mesas[n].llama ? 'disabled' : ''}>${d.mesas[n].llama ? 'Ya avisamos, van a tu mesa' : 'Llamar a quien atiende'}</button>`;
   return `<div class="cli"><header class="cab"><img src="img/logo.webp" width="900" height="199" alt="Entre Cristales Restobar"><span class="mesa">Mesa ${n}</span></header>
   ${ult ? `<button class="estado" data-a="pedidos"><span><b>${PASOS[paraCliente(ult.estado)]}</b>Pediste a las ${reloj(ult.hora)}</span><i>Ver mi cuenta</i></button>` : ''}
   ${cuerpo}
   <p class="pie">La cuenta y la propina se ven con quien te atiende.<br>Venta de alcohol solo a mayores de 18 años.<br>Fotos referenciales. <a href="creditos.html">Ver créditos</a></p></div>
-  ${c ? `<div class="carro"><button class="elegido" data-a="carro"><span>${esc(resumen(carro()))}</span><u>Ver o cambiar</u></button><button class="btn" data-a="enviar" ${ui.enviando ? 'disabled' : ''}><span>${ui.enviando ? 'Enviando…' : 'Pedir ahora'}</span><span>${pesos(suma(carro()))}</span></button></div>`
-    : historia(n).atras.length ? '<div class="carro"><button class="elegido" data-a="deshacer"><span>Tu pedido quedó vacío</span><u>Deshacer</u></button></div>' : ''}`;
+  ${c ? `<div class="carro"><button class="btn" data-a="carro"><span>Ver carrito<b class="cuantos">${c}</b></span><span>${pesos(suma(carro()))}</span></button></div>`
+    : historia(n).atras.length ? '<div class="carro"><button class="elegido" data-a="deshacer"><span>Tu carrito quedó vacío</span><u>Deshacer</u></button></div>' : ''}`;
 }
 
 
@@ -40,18 +50,17 @@ const titulo = () => (mesaActual() ? 'Mesa ' + mesaActual() + ', ' : '') + 'Entr
 
 /* ---------- hojas ---------- */
 Object.assign(HOJAS, {
-  producto(d) {
-    const p = PROD[ui.forma.id], ops = p ? opsHay(p) : [];
+  producto() {
+    const p = PROD[ui.forma.id];
     if (!p || !seVende(p)) return tit('Agotado') + '<p class="nota">Este producto se acaba de agotar. Elige otro de la carta.</p>';
-    return tit(p.nombre) + (ops.length ? `<p class="nota">Toca una opción y queda agregada.</p><div class="opciones">${ops.map(o => `<button type="button" data-a="opcion" data-x="${esc(o)}">${esc(o[0].toUpperCase() + o.slice(1))}</button>`).join('')}</div>`
-      : `<form data-f="agregar" novalidate><label class="et" for="op">${esc(p.pregunta)}</label><input class="campo" id="op" name="op" maxlength="60" autocomplete="off"><button class="btn ancho">Agregar</button></form>`);
+    return tit(p.nombre) + `<form data-f="agregar" novalidate><label class="et" for="op">${esc(p.pregunta)}</label><input class="campo" id="op" name="op" maxlength="60" autocomplete="off"><button class="btn ancho">Agregar</button></form>`;
   },
   carro() {
     const c = carro(), h = historia(mesaActual());
-    const arriba = tit('Tu pedido') + `<div class="volverse"><button type="button" class="btn sec" data-a="deshacer" ${h.atras.length ? '' : 'disabled'}><span aria-hidden="true">↶</span> Deshacer</button><button type="button" class="btn sec" data-a="rehacer" ${h.adelante.length ? '' : 'disabled'}><span aria-hidden="true">↷</span> Volver a hacer</button></div>`;
-    if (!c.length) return arriba + '<p class="nota">Tu pedido está vacío. Toca Agregar en lo que quieras de la carta.</p>';
+    const arriba = tit('Tu carrito') + `<div class="volverse"><button type="button" class="btn sec" data-a="deshacer" ${h.atras.length ? '' : 'disabled'}><span aria-hidden="true">↶</span> Deshacer</button><button type="button" class="btn sec" data-a="rehacer" ${h.adelante.length ? '' : 'disabled'}><span aria-hidden="true">↷</span> Volver a hacer</button></div>`;
+    if (!c.length) return arriba + '<p class="nota">Tu carrito está vacío. Toca Agregar en lo que quieras de la carta.</p>';
     return arriba + `${c.map((i, x) => `<div class="it"><div><b>${esc(i.nombre)}</b><small>${ui.nota === x ? esc(i.op) : detalle(i)}</small><span class="precio">${pesos(i.precio * i.cant)}</span></div>${cant('item', x, i.cant)}${ui.nota === x ? `<input class="campo" data-nota="${x}" maxlength="100" autocomplete="off" aria-label="Comentario para ${esc(i.nombre)}" placeholder="Por ejemplo, ${i.lugar === 'cocina' ? 'sin mayo' : 'poco hielo'}" value="${esc(i.nota)}">` : `<button type="button" class="lnk" data-a="nota" data-x="${x}">${i.nota ? 'Cambiar comentario' : 'Agregar comentario'}</button>`}</div>`).join('')}
-    <div class="total"><span>Total</span><span>${pesos(suma(c))}</span></div><p class="nota">No pagas ahora. La cuenta y la propina se ven con quien te atiende.</p><button class="btn ancho" data-a="enviar" ${ui.enviando ? 'disabled' : ''}>${ui.enviando ? 'Enviando…' : 'Pedir ahora'}</button>`;
+    <div class="total"><span>Total</span><span>${pesos(suma(c))}</span></div><p class="nota">No pagas ahora. La cuenta y la propina se ven con quien te atiende.</p><div class="pidepie"><button type="button" class="btn sec" data-a="cerrar">Agregar más</button><button class="btn" data-a="enviar" ${ui.enviando ? 'disabled' : ''}>${ui.enviando ? 'Enviando…' : 'Pedir ahora'}</button></div>`;
   },
   pedidos(d) {
     const m = d.mesas[mesaActual()], orden = Object.keys(PASOS);
@@ -72,7 +81,7 @@ function sumar(id, op = '') {
   leer(); if (!PROD[id] || !seVende(PROD[id])) { pintar(); return avisar('Se acaba de agotar'); }
   const c = carro(); if (c.length >= 30) return avisar('Pide esto primero y después sigues agregando');
   if (c.find(x => x.id === id && x.op === op && !x.nota)?.cant >= 20) return avisar('El máximo es 20');
-  meter(item(id, 1, op)); cambioCarro(); pintar(); if (op) avisar('Agregado: ' + op);
+  meter(item(id, 1, op)); cambioCarro(); pintar();
 }
 
 /* ---------- deshacer y volver a hacer ----------
@@ -116,10 +125,10 @@ function revisarCarro(n) {
   return true;
 }
 Object.assign(ACC, {
-  /* Un toque agrega. Solo se pregunta cuando hay que elegir sabor o tipo. */
+  /* Un toque agrega. Solo se pregunta cuando hay que escribir cómo lo quieren. */
   producto(x) { leer(); if (!PROD[x]) return pintar(); if (directo(PROD[x])) return sumar(x); ui.forma = { id: x }; ui.vista = 'producto'; pintarHoja(); },
   nota(x) { ui.nota = +x; pintarHoja(); hoja.querySelector('[data-nota]')?.focus(); },
-  opcion(x) { ui.vista = null; pintarHoja(); sumar(ui.forma.id, x); },
+  opcion(x) { const i = x.indexOf('|'); sumar(x.slice(0, i), x.slice(i + 1)); },
   deshacer() { moverHistoria('atras', 'adelante'); },
   rehacer() { moverHistoria('adelante', 'atras'); },
   carro() { ui.nota = null; ui.vista = 'carro'; pintarHoja(); },
@@ -151,10 +160,10 @@ Object.assign(ACC, {
   }
 });
 function mover(x, v) {
-  const [q, i] = x.split('|');
+  const [q, i, ...r] = x.split('|'), op = r.join('|');
   if (ui.enviando) return;
-  if (q === 'prod' && v > 0) return sumar(i);
-  const c = carro(), k = q === 'prod' ? c.map(x => x.id).lastIndexOf(i) : +i; if (!c[k] || c[k].cant + v > 20) return;
+  if (q === 'prod' && v > 0) return sumar(i, op);
+  const c = carro(), k = q === 'prod' ? c.map(x => x.id === i && x.op === op).lastIndexOf(true) : +i; if (!c[k] || c[k].cant + v > 20) return;
   c[k].cant += v; if (c[k].cant < 1) { c.splice(k, 1); ui.nota = null; } cambioCarro(); pintar();
 }
 Object.assign(FORMAS, {

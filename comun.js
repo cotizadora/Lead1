@@ -168,3 +168,5 @@ document.addEventListener('click', e => {
 document.addEventListener('submit', e => { e.preventDefault(); FORMAS[e.target.dataset.f](e.target); });
 hoja.addEventListener('close', () => { ui.vista = null; document.body.classList.remove('conmesa'); document.body.append(aviso); });
 addEventListener('hashchange', pintar);
+/* "2 Schop, 1 Chorrillana" */
+const resumen = items => items.map(i => `${i.cant} ${i.nombre}${i.op ? ' ' + i.op : ''}`).join(', ');

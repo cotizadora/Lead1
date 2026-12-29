@@ -8,9 +8,11 @@ Carta y comanda del restobar Entre Cristales. El cliente escanea el QR de su mes
 
 El cliente (`index.html`, `cliente.js`) y el panel (`admin/`, `admin.js`) son páginas separadas y no se enlazan entre sí; comparten `comun.js` y `carta.js`.
 
-Los pedidos, la carta, las fotos y la contraseña viven en una base de datos Supabase (`base-de-datos/esquema.sql`). Las tablas están en un esquema privado: la página solo puede llamar a funciones que revisan cada dato. El precio sale siempre de la carta guardada, y la contraseña se guarda cifrada y se revisa en el servidor. La llave que aparece en `comun.js` es pública por diseño.
+Los pedidos, la carta, las fotos y la contraseña viven en una base de datos Supabase (`base-de-datos/`, los archivos se aplican en orden). Las tablas están en un esquema privado: la página solo puede llamar a funciones que revisan cada dato. El precio sale siempre de la carta guardada, y la contraseña se guarda cifrada y se revisa en el servidor. La llave que aparece en `comun.js` es pública por diseño.
 
-El panel consulta cada 3 segundos y el cliente cada 5. Si se corta la conexión, ambos lo avisan. Al liberar o reiniciar mesas, las ventas quedan guardadas como cerradas.
+Al tocar "Agregar", lo elegido aparece en el panel como "Eligiendo, aún no piden", sin reloj ni voz (`base-de-datos/002-eligiendo.sql`). Al tocar "Pedir ahora", la mesa pasa a "Por atender" y empieza a correr el tiempo.
+
+El panel consulta cada 1,5 segundos y el cliente cada 5. Si se corta la conexión, ambos lo avisan. Al liberar o reiniciar mesas, las ventas quedan guardadas como cerradas.
 
 `qrcode.js` es qrcode-generator (MIT, Kazuhiko Arase). Tipografías Rye y Barlow Semi Condensed (SIL OFL).
 

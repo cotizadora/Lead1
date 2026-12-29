@@ -103,14 +103,17 @@ function vAvisos() {
   ${ui.voz ? '' : '<button class="btn voz" data-a="voz">Activar avisos con voz</button>'}
   ${ui.filtro === 'todo' ? '' : `<div class="franja filtro"><b>Estás viendo ${LUGARES[ui.filtro].toLowerCase()}</b><button class="lnk" data-a="filtro" data-x="todo">Ver todo</button></div>`}`;
 }
-/* Tres grupos, de lo urgente a lo tranquilo. Siempre están las mesas todas. */
+/* Lo que cada teléfono de la mesa tiene elegido y todavía no pide. Sin señales en 15 minutos, no cuenta. */
+const eligiendo = m => (m.eligiendo || []).filter(e => ahora() - e.hora < 15 * MIN).flatMap(e => e.items).filter(i => ui.filtro === 'todo' || i.lugar === ui.filtro);
+/* De lo urgente a lo tranquilo. Cada mesa aparece una sola vez. */
 function vMapa(d) {
   const ms = mesasDe(d), desde = x => Math.min(x.s.p?.hora ?? Infinity, x.m.llama || Infinity);
-  const hacer = ms.filter(x => x.s.p || x.m.llama).sort((a, b) => desde(a) - desde(b)), resto = ms.filter(x => !hacer.includes(x));
+  const hacer = ms.filter(x => x.s.p || x.m.llama).sort((a, b) => desde(a) - desde(b)), elige = ms.filter(x => !hacer.includes(x) && eligiendo(x.m).length), resto = ms.filter(x => !hacer.includes(x) && !elige.includes(x));
   const con = resto.filter(x => vivos(x.m).length), libres = resto.filter(x => !vivos(x.m).length), tarde = hacer.filter(x => x.s.nivel === 'alto').length;
   const chicas = l => `<div class="chicas">${l.map(x => `<button class="m ${vivos(x.m).length ? 'servida' : 'libre'}" data-a="mesa" data-x="${x.n}" aria-label="Mesa ${x.n}">${x.n}</button>`).join('')}</div>`;
   return `<section class="gm"><h1>${hacer.length ? 'Por atender: ' + hacer.length : 'Todo al día'}</h1>${tarde ? `<p class="tarde">${tarde === 1 ? '1 mesa atrasada' : tarde + ' mesas atrasadas'}</p>` : hacer.length ? '' : '<p>Los pedidos nuevos aparecen aquí solos.</p>'}
-  ${hacer.length ? `<div class="mapa">${hacer.map(({ n, m, s }) => `<button class="m ${s.p ? s.nivel : 'sola'}" data-a="mesa" data-x="${n}"><span class="nm">Mesa ${n}</span>${s.p ? `<span class="mi">${s.min}<small> min</small></span><span class="ni">${ESTADOS[s.p.estado]}</span><span class="hr">Pidió ${reloj(s.p.hora)}</span>` : ''}${m.llama ? '<span class="et2">Te llama</span>' : ''}</button>`).join('')}</div>` : ''}</section>
+  ${hacer.length ? `<div class="mapa">${hacer.map(({ n, m, s }) => `<button class="m ${s.p ? s.nivel : 'sola'}" data-a="mesa" data-x="${n}"><span class="nm">Mesa ${n}</span>${s.p ? `<span class="mi">${s.min}<small> min</small></span><span class="ni">${ESTADOS[s.p.estado]}</span><span class="hr">Pidió ${reloj(s.p.hora)}</span>` : ''}${m.llama ? '<span class="et2">Te llama</span>' : ''}${eligiendo(m).length ? '<span class="et2">Elige más</span>' : ''}</button>`).join('')}</div>` : ''}</section>
+  ${elige.length ? `<section class="gm"><h2>Eligiendo, aún no piden: ${elige.length}</h2><div class="eligen">${elige.map(({ n, m }) => `<button class="m elige" data-a="mesa" data-x="${n}"><b>Mesa ${n}</b><span>${esc(resumen(eligiendo(m)))}</span></button>`).join('')}</div></section>` : ''}
   ${con.length ? `<section class="gm"><h2>Servidas, falta cobrar: ${con.length}</h2>${chicas(con)}</section>` : ''}
   ${libres.length ? `<section class="gm"><h2>Libres: ${libres.length}</h2>${chicas(libres)}</section>` : ''}`;
 }
@@ -190,9 +193,9 @@ Object.assign(HOJAS, {
     const n = ui.mesa, m = d.mesas[n], pen = pendientes(m).sort((a, b) => a.hora - b.hora), sig = otraMesa(d, n);
     const p = pen.find(p => p.id === ui.pedido) || pen[0], cuenta = ui.cuenta || !p, s = situacion(d, m);
     const nivel = !p ? s.nivel : minutos(p.hora) >= d.limites.alto ? 'alto' : minutos(p.hora) >= d.limites.medio ? 'medio' : 'bien';
-    return `<header class="mcab ${nivel}"><h2>Mesa ${n}</h2><b>${p ? minutos(p.hora) + ' min' : NIVEL[s.nivel]}</b></header><div class="mcu">`
+    return `<header class="mcab ${nivel}"><h2>Mesa ${n}</h2><b>${p ? minutos(p.hora) + ' min' : eligiendo(m).length ? 'Eligiendo' : NIVEL[s.nivel]}</b></header><div class="mcu">`
     + (m.llama ? `<button class="llama" data-a="atendida" data-x="${n}">Esta mesa te llama<span>Ya fui</span></button>` : '')
-    + (cuenta ? vCuenta(n, m, pen) : vComanda(n, m, p, pen))
+    + (cuenta ? vElige(m) + vCuenta(n, m, pen) : vComanda(n, m, p, pen) + vElige(m))
     + `</div><footer class="mpie"><button class="btn sec" data-a="cerrar">Volver a las mesas</button>${sig ? `<button class="btn" data-a="mesa" data-x="${sig.n}">Ir a mesa ${sig.n}<small>${sig.s.p ? sig.s.min + ' min' : 'te llama'}</small></button>` : ''}</footer>`;
   },
   clave() {
@@ -217,11 +220,15 @@ function vComanda(n, m, p, pen) {
   <div class="otras"><button class="lnk" data-a="repetir" data-x="${n}|${p.id}">Avisar con voz</button><button class="lnk" data-a="anular" data-x="${n}|${p.id}">${ui.seguro === p.id ? 'Toca otra vez para anular' : 'Anular este pedido'}</button></div>`;
 }
 function vCuenta(n, m, pen) {
-  if (!m.pedidos.length) return '<p class="vacia">Mesa libre, sin pedidos.</p>';
+  if (!m.pedidos.length) return eligiendo(m).length ? '' : '<p class="vacia">Mesa libre, sin pedidos.</p>';
   return `${pen.length ? '<button class="btn ancho" data-a="pedido" data-x="">Volver al pedido pendiente</button>' : '<p class="vacia">No queda nada por entregar.</p>'}
   <h3>Cuenta de la mesa</h3>${m.pedidos.slice().sort((a, b) => a.hora - b.hora).map(p => `<div class="ronda ${p.estado === 'anulado' ? 'anu' : ''}"><p><span>${reloj(p.hora)}, ${p.estado === 'entregado' ? `entregado en ${Math.floor((p.fin - p.hora) / MIN)} min` : p.estado === 'anulado' ? 'anulado' : 'por entregar'}</span><span>${pesos(suma(p.items))}</span></p>${lineas(p)}</div>${FIN(p) ? `<button class="lnk" data-a="estado" data-x="${n}|${p.id}|lista">${p.estado === 'anulado' ? 'Recuperar este pedido' : 'No se ha entregado'}</button>` : ''}`).join('')}
   <div class="total"><span>Total</span><span>${pesos(totalMesa(m))}</span></div>
   <button class="btn ancho pago" data-a="cerrarmesa" data-x="${n}">${ui.seguro === 'm' + n ? 'Toca otra vez para confirmar' : 'Ya pagaron, liberar la mesa'}</button>${pen.length ? `<p class="nota">Ojo: ${pen.length === 1 ? 'queda 1 pedido' : `quedan ${pen.length} pedidos`} sin entregar.</p>` : ''}`;
+}
+function vElige(m) {
+  const l = eligiendo(m); if (!l.length) return '';
+  return `<section class="veli"><h3>Está eligiendo</h3><p>Todavía no lo pide. No lo prepares aún.</p>${lineas({ items: l })}</section>`;
 }
 let audio;
 function campana() { try { audio ??= new AudioContext(); audio.resume(); [880, 1175].forEach((f, i) => { const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * .18; o.frequency.value = f; g.gain.setValueAtTime(.25, t); g.gain.exponentialRampToValueAtTime(.001, t + .5); o.connect(g).connect(audio.destination); o.start(t); o.stop(t + .5); }); } catch (e) { } }
@@ -329,9 +336,9 @@ Object.assign(ACC, {
   },
   repetir(x) { const [n, id] = x.split('|'), p = leer().mesas[n].pedidos.find(p => p.id === id); if (p) hablar(frase(n, minutos(p.hora), p.estado)); },
   anular(x) { const [n, id] = x.split('|'); if (seguro(id)) cambiar(d => { const p = d.mesas[n].pedidos.find(p => p.id === id); if (p) p.estado = 'anulado'; }, 'poner_estado', { p_id: id, p_estado: 'anulado' }); },
-  cerrarmesa(x) { if (seguro('m' + x)) { ui.vista = null; const ids = leer().mesas[x].pedidos.map(p => p.id); cambiar(d => d.mesas[x] = { pedidos: [], llama: 0 }, 'liberar', { p_mesa: +x, p_ids: ids }); avisar('Mesa ' + x + ' libre'); } },
+  cerrarmesa(x) { if (seguro('m' + x)) { ui.vista = null; const ids = leer().mesas[x].pedidos.map(p => p.id); cambiar(d => d.mesas[x] = { pedidos: [], llama: 0 }, 'liberar_mesa', { p_mesa: +x, p_ids: ids }); avisar('Mesa ' + x + ' libre'); } },
   tab(x) { ui.tab = x; ui.vista = null; ui.cat = null; ui.seguro = null; pintar(); scrollTo(0, 0); }, filtro(x) { ui.filtro = x; ui.vista = null; if (ui.tab !== 'lista') ui.tab = 'mapa'; pintar(); scrollTo(0, 0); },
-  reiniciarmesas() { if (seguro('rm')) { cambiar(d => { d.mesas = mesasLibres(); d.prom = 0; }, 'liberar', {}); ui.tab = 'mapa'; pintar(); scrollTo(0, 0); avisar('Todas las mesas quedaron libres'); } },
+  reiniciarmesas() { if (seguro('rm')) { cambiar(d => { d.mesas = mesasLibres(); d.prom = 0; }, 'liberar_mesa', {}); ui.tab = 'mapa'; pintar(); scrollTo(0, 0); avisar('Todas las mesas quedaron libres'); } },
   cargarejemplo() { if (seguro('re')) { leer(); const m = pedidosEjemplo(); cambiar(d => { d.mesas = m; }, 'cargar_ejemplo', { p_mesas: m }).then(() => { if (ui.voz) vigilar(true); }); if (ui.voz) vigilar(true); ui.tab = 'mapa'; pintar(); scrollTo(0, 0); avisar('Pedidos de ejemplo cargados'); } },
   reiniciarcarta() { if (seguro('rc')) { cambiarCarta(d => { d.carta = cartaInicial(); }); avisar('Carta original restaurada'); } },
   cat(x) { ui.cat = x || null; pintar(); scrollTo(0, 0); },
@@ -416,5 +423,5 @@ document.addEventListener('change', async e => {
   }
 });
 setInterval(() => { if (document.hidden && !ui.voz) return; pintar(); if (ui.voz && dentro()) vigilar(); }, 1000);
-setInterval(consultar, 3000);
+setInterval(consultar, 1500);
 pintar(); consultar();

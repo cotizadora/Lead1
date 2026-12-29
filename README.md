@@ -13,6 +13,8 @@ Los pedidos, la carta, las fotos y la contraseña viven en una base de datos Sup
 
 Al tocar "Agregar", lo elegido aparece en el panel como "Eligiendo, aún no piden", sin reloj ni voz (`base-de-datos/002-eligiendo.sql`). Al tocar "Pedir ahora", la mesa pasa a "Por atender" y empieza a correr el tiempo.
 
+En "Mi cuenta" el cliente ve una escena animada según la etapa que marca el local (`escenas.js`): recibido, cocinando o agitando tragos, va llegando y salud. El cliente ya no tiene botón para llamar a quien atiende.
+
 Garzones, asignación de mesas y pagos están en `base-de-datos/003-garzones-y-pagos.sql` y `equipo.js`. El porcentaje de cada garzón son sus entregas sobre el total desde que abrió el turno o desde el último reinicio de mesas. La propina parte en 10 % y se redondea a la decena. No hay cobro en línea: solo se anota cómo pagaron.
 
 En Garzones, el administrador abre el turno del día y aparece un QR (`base-de-datos/004-turno-del-dia.sql`). Autoriza hasta las 8:00 de la mañana siguiente, para no cortar la noche. Al sacar a alguien del turno el QR cambia solo.

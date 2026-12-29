@@ -272,7 +272,6 @@ function pedidosEjemplo() {
   p(19, 7.3, 'preparando', [it('p32', 2), it('p05', 1)]);
   p(22, 0.5, 'nuevo', [it('p24', 1, 'Margarita simple'), it('p13', 1)]);
   p(23, 31, 'entregado', [it('p03', 2), it('p16', 2)], 19);
-  m[5].llama = t - 1 * MIN;
   return m;
 }
 

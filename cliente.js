@@ -34,8 +34,7 @@ function vCliente(d) {
   const n = mesaActual(), k = d.carta.find(c => c.id === ruta()[2]), ped = vivos(d.mesas[n]), ult = ped[ped.length - 1], c = nCarro();
   const cuerpo = k ? `<a class="volver" href="#/mesa/${n}"><span aria-hidden="true">‹</span> Volver a la carta</a>
   <h1 class="cinta">${esc(k.nombre)}</h1><ul class="lista">${k.productos.map(({ id }) => vProducto(PROD[id])).join('')}</ul><a class="btn sec ancho otra" href="#/mesa/${n}">Ver el resto de la carta</a>`
-  : `<h1 class="preg">¿Qué quieres pedir?</h1><nav class="menu" aria-label="Carta">${d.carta.filter(k => k.productos.length).map(k => `<a href="#/mesa/${n}/${k.id}"><span>${esc(k.nombre)}<small>${k.productos.length === 1 ? '1 opción' : k.productos.length + ' opciones'}</small></span><b aria-hidden="true">›</b></a>`).join('')}</nav>
-  <button class="btn sec ancho otra" data-a="llamar" ${d.mesas[n].llama ? 'disabled' : ''}>${d.mesas[n].llama ? 'Ya avisamos, van a tu mesa' : 'Llamar a quien atiende'}</button>`;
+  : `<h1 class="preg">¿Qué quieres pedir?</h1><nav class="menu" aria-label="Carta">${d.carta.filter(k => k.productos.length).map(k => `<a href="#/mesa/${n}/${k.id}"><span>${esc(k.nombre)}<small>${k.productos.length === 1 ? '1 opción' : k.productos.length + ' opciones'}</small></span><b aria-hidden="true">›</b></a>`).join('')}</nav>`;
   return `<div class="cli"><header class="cab"><img src="img/logo.webp" width="900" height="199" alt="Entre Cristales Restobar"><span class="mesa">Mesa ${n}</span></header>
   ${ult ? `<button class="estado" data-a="pedidos"><span><b>${PASOS[paraCliente(ult.estado)]}</b>Pediste a las ${reloj(ult.hora)}</span><i>Ver mi cuenta</i></button>` : ''}
   ${cuerpo}
@@ -65,10 +64,13 @@ Object.assign(HOJAS, {
   pedidos(d) {
     const m = d.mesas[mesaActual()], orden = Object.keys(PASOS);
     const ped = vivos(m).slice().reverse();
-    return tit('Mi cuenta') + `<p class="nota">Mesa ${mesaActual()}</p>` + (ped.length ? ped.map(p => `<div class="ronda"><p><span>Pediste a las ${reloj(p.hora)}${p.estado === 'entregado' ? '' : ', hace ' + minutos(p.hora) + ' min'}</span><span>${pesos(suma(p.items))}</span></p><ol class="pasos">${orden.map((o, i) => `<li class="${i <= orden.indexOf(paraCliente(p.estado)) ? 'ok' : ''}">${PASOS[o]}</li>`).join('')}</ol>${lineas(p)}</div>`).join('') + `<div class="total"><span>Total</span><span>${pesos(totalMesa(m))}</span></div>` : '<p>Esta mesa no tiene pedidos.</p>') + `
-    <button class="btn sec ancho" data-a="llamar" ${m.llama ? 'disabled' : ''}>${m.llama ? 'Ya avisamos, van a tu mesa' : 'Llamar a quien atiende'}</button>`;
+    return tit('Mi cuenta') + `<p class="nota">Mesa ${mesaActual()}</p>` + vEscena(ped) + (ped.length ? ped.map(p => `<div class="ronda"><p><span>Pediste a las ${reloj(p.hora)}${p.estado === 'entregado' ? '' : `, hace <b data-hace="${p.hora}"></b> min`}</span><span>${pesos(suma(p.items))}</span></p><ol class="pasos">${orden.map((o, i) => `<li class="${i <= orden.indexOf(paraCliente(p.estado)) ? 'ok' : ''}">${PASOS[o]}</li>`).join('')}</ol>${lineas(p)}</div>`).join('') + `<div class="total"><span>Total</span><span>${pesos(totalMesa(m))}</span></div>` : '<p>Esta mesa no tiene pedidos.</p>');
   }
 });
+
+/* Los minutos se escriben aparte, para que la escena no parta de nuevo con cada minuto. */
+const tiempos = () => hoja.querySelectorAll('[data-hace]').forEach(b => { const t = String(minutos(+b.dataset.hace)); if (b.textContent !== t) b.textContent = t; });
+new MutationObserver(tiempos).observe(hoja, { childList: true });
 
 /* ---------- acciones ---------- */
 function meter(it) {
@@ -151,12 +153,6 @@ Object.assign(ACC, {
     if (r.error === 'mucho') return avisar('Hay muchos pedidos esperando. Avísale a quien te atiende');
     /* Algo cambió en la carta: se trae la nueva y se muestra qué pasó. */
     leer().cartaVersion = null; await consultar(); if (revisarCarro(n)) avisar('La carta cambió. Revisa tu pedido y toca Pedir de nuevo');
-  },
-  async llamar() {
-    const n = mesaActual(), m = leer().mesas[n]; m.llama = ahora(); pintar();
-    enCurso++;
-    try { const o = ++orden; llega(n, await rpc('llamar', { p_mesa: n }), o); } catch (e) { leer().mesas[n].llama = 0; avisar('No pudimos avisar. Revisa tu internet y prueba de nuevo'); }
-    enCurso--; pintar();
   }
 });
 function mover(x, v) {
@@ -224,5 +220,5 @@ async function consultar() {
 addEventListener('hashchange', consultar);
 document.addEventListener('visibilitychange', () => { consultar(); if (!document.hidden) contar(); });
 setInterval(() => { consultar(); contar(); }, 5000);
-setInterval(() => { if (!document.hidden) pintar(); }, 1000);
+setInterval(() => { if (!document.hidden) { pintar(); tiempos(); } }, 1000);
 pintar(); mostrarPuerta(); consultar(); contar();

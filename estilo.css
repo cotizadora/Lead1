@@ -287,3 +287,38 @@ body.sinred{padding-top:44px}
 .visor{position:relative;aspect-ratio:1;max-height:56dvh;margin:12px auto;background:#120e09;border-radius:4px;overflow:hidden}.visor video{width:100%;height:100%;object-fit:cover;display:block}
 .visor::after{content:'';position:absolute;inset:14%;border:4px solid var(--dorado);border-radius:4px}
 .entrada p{margin-bottom:14px}.entrada form>.lnk{display:block;margin:10px auto}
+/* ---------- escenas ---------- */
+.escena{margin:6px 0 16px;text-align:center}.escena h3{font-size:25px;margin-top:14px}.escena p{font-size:18px}
+.cuadro{position:relative;border:3px solid var(--bronce);border-radius:6px;overflow:hidden;background:#15100b}.cuadro svg{display:block;width:100%;height:auto}
+.escena g,.escena path{transform-box:fill-box;transform-origin:center}
+.e-rue{animation:e-gira 24s linear infinite}
+.e-cab{transform-origin:50% 90%!important;animation:e-cabecea 1.6s ease-in-out infinite alternate}
+.rie .e-man{animation:e-rie .28s ease-in-out infinite alternate}
+.e-tim{animation:e-timbra 2s cubic-bezier(.5,0,.3,1) infinite}.e-mar{animation:e-marca 2s infinite}
+.e-sar{transform-origin:0 50%!important;animation:e-saltea 1.1s ease-in-out infinite}
+.e-lla{transform-origin:50% 100%!important;animation:e-llama .34s ease-in-out infinite alternate}.l1{animation-duration:.27s}.l2{animation-duration:.41s}
+.e-vue{animation:e-vuela 1.1s cubic-bezier(.2,.6,.4,1) infinite}.v1{animation-delay:.05s;--a:-88px}.v2{animation-delay:.1s;--a:-58px}.v3{animation-delay:.03s;--a:-76px}
+.e-agi{animation:e-agita .24s ease-in-out infinite alternate}.e-gol{animation:e-aparece .24s infinite alternate}
+.e-est{animation:e-pasa 5s linear infinite}.e-cor .e-rem{animation:e-pasa2 .42s linear infinite}
+.e-tro{animation:e-trota .42s ease-in-out infinite alternate}.e-ban{animation:e-trota .42s -.12s ease-in-out infinite alternate}
+.e-vie{animation:e-viento .8s linear infinite}
+.e-chi{animation:e-choca 1.5s cubic-bezier(.5,0,.3,1) infinite}.e-chd{--k:-1;animation:e-choca 1.5s cubic-bezier(.5,0,.3,1) infinite}
+@keyframes e-gira{to{transform:rotate(360deg)}}
+@keyframes e-cabecea{from{transform:rotate(-3deg)}to{transform:rotate(4deg) translateY(-2px)}}
+@keyframes e-rie{to{transform:translateY(5px)}}
+@keyframes e-timbra{0%,30%,75%,100%{transform:translateY(-14px)}45%,55%{transform:translate(-6px,26px)}}
+@keyframes e-marca{0%,44%{opacity:0;transform:scale(1.5)}50%,92%{opacity:1;transform:none}100%{opacity:0}}
+@keyframes e-saltea{0%,60%,100%{transform:none}15%{transform:rotate(5deg) translateY(4px)}32%{transform:rotate(-9deg) translateY(-7px)}}
+@keyframes e-llama{from{transform:scale(1,.8)}to{transform:scale(.9,1.15) skewX(5deg)}}
+@keyframes e-vuela{0%,18%{transform:none}55%{transform:translateY(var(--a,-68px)) rotate(200deg)}90%,100%{transform:rotate(360deg)}}
+@keyframes e-agita{from{transform:translate(-3px,9px) rotate(-3deg)}to{transform:translate(4px,-10px) rotate(4deg)}}
+@keyframes e-aparece{from{opacity:.15}}
+@keyframes e-pasa{to{transform:translateX(-180px)}}@keyframes e-pasa2{to{transform:translateX(-30px)}}
+@keyframes e-trota{from{transform:translateY(3px) rotate(-1deg)}to{transform:translateY(-5px) rotate(2deg)}}
+@keyframes e-viento{from{transform:translateX(30px);opacity:0}40%{opacity:.8}to{transform:translateX(-70px);opacity:0}}
+@keyframes e-choca{0%,100%{transform:translateX(calc(var(--k,1)*-14px))}42%,56%{transform:translateX(calc(var(--k,1)*46px)) rotate(calc(var(--k,1)*7deg))}}
+.confeti{position:absolute;inset:0;pointer-events:none}
+.confeti i{position:absolute;left:var(--x);bottom:-14px;width:9px;height:14px;background:var(--c);opacity:0;animation:e-salta 2.6s var(--d) cubic-bezier(.2,.7,.5,1) 1}
+.confeti .una{width:14px;height:15px;border-radius:50% 50% 50% 50%/30% 30% 70% 70%}
+.entregado .confeti i{animation-iteration-count:4}
+@keyframes e-salta{0%{opacity:1;transform:none}45%{opacity:1;transform:translate(var(--l),calc(var(--s)*-1)) rotate(var(--g))}100%{opacity:0;transform:translate(calc(var(--l)*1.5),20px) rotate(calc(var(--g)*2))}}

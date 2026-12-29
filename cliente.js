@@ -36,7 +36,7 @@ function vCliente(d) {
   <h1 class="cinta">${esc(k.nombre)}</h1><ul class="lista">${k.productos.map(({ id }) => vProducto(PROD[id])).join('')}</ul><a class="btn sec ancho otra" href="#/mesa/${n}">Ver el resto de la carta</a>`
   : `<h1 class="preg">¿Qué quieres pedir?</h1><nav class="menu" aria-label="Carta">${d.carta.filter(k => k.productos.length).map(k => `<a href="#/mesa/${n}/${k.id}"><span>${esc(k.nombre)}<small>${k.productos.length === 1 ? '1 opción' : k.productos.length + ' opciones'}</small></span><b aria-hidden="true">›</b></a>`).join('')}</nav>`;
   return `<div class="cli"><header class="cab"><img src="img/logo.webp" width="900" height="199" alt="Entre Cristales Restobar"><span class="mesa">Mesa ${n}</span></header>
-  ${ult ? `<button class="estado" data-a="pedidos"><span><b>${PASOS[paraCliente(ult.estado)]}</b>Pediste a las ${reloj(ult.hora)}</span><i>Ver mi cuenta</i></button>` : ''}
+  ${ult && !aSeguir(ped) ? `<button class="estado" data-a="pedidos"><span><b>${TRAMOS[paraCliente(ult.estado)]}</b>Pediste a las ${reloj(ult.hora)}</span><i>Ver mi cuenta</i></button>` : ''}
   ${cuerpo}
   <p class="pie">La cuenta y la propina se ven con quien te atiende.<br>Venta de alcohol solo a mayores de 18 años.<br>Fotos referenciales. <a href="creditos.html">Ver créditos</a></p></div>
   ${c ? `<div class="carro"><button class="btn" data-a="carro"><span>Ver carrito<b class="cuantos">${c}</b></span><span>${pesos(suma(carro()))}</span></button></div>`
@@ -62,15 +62,11 @@ Object.assign(HOJAS, {
     <div class="total"><span>Total</span><span>${pesos(suma(c))}</span></div><p class="nota">No pagas ahora. La cuenta y la propina se ven con quien te atiende.</p><div class="pidepie"><button type="button" class="btn sec" data-a="cerrar">Agregar más</button><button class="btn" data-a="enviar" ${ui.enviando ? 'disabled' : ''}>${ui.enviando ? 'Enviando…' : 'Pedir ahora'}</button></div>`;
   },
   pedidos(d) {
-    const m = d.mesas[mesaActual()], orden = Object.keys(PASOS);
+    const m = d.mesas[mesaActual()];
     const ped = vivos(m).slice().reverse();
-    return tit('Mi cuenta') + `<p class="nota">Mesa ${mesaActual()}</p>` + vEscena(ped) + (ped.length ? ped.map(p => `<div class="ronda"><p><span>Pediste a las ${reloj(p.hora)}${p.estado === 'entregado' ? '' : `, hace <b data-hace="${p.hora}"></b> min`}</span><span>${pesos(suma(p.items))}</span></p><ol class="pasos">${orden.map((o, i) => `<li class="${i <= orden.indexOf(paraCliente(p.estado)) ? 'ok' : ''}">${PASOS[o]}</li>`).join('')}</ol>${lineas(p)}</div>`).join('') + `<div class="total"><span>Total</span><span>${pesos(totalMesa(m))}</span></div>` : '<p>Esta mesa no tiene pedidos.</p>');
+    return tit('Mi cuenta') + `<p class="nota">Mesa ${mesaActual()}</p>` + (ped.length ? ped.map(p => `<div class="ronda"><p><span>Pediste a las ${reloj(p.hora)}</span><span>${pesos(suma(p.items))}</span></p><p class="va"><b>${TRAMOS[paraCliente(p.estado)]}</b></p>${lineas(p)}</div>`).join('') + `<div class="total"><span>Total</span><span>${pesos(totalMesa(m))}</span></div>` : '<p>Esta mesa no tiene pedidos.</p>');
   }
 });
-
-/* Los minutos se escriben aparte, para que la escena no parta de nuevo con cada minuto. */
-const tiempos = () => hoja.querySelectorAll('[data-hace]').forEach(b => { const t = String(minutos(+b.dataset.hace)); if (b.textContent !== t) b.textContent = t; });
-new MutationObserver(tiempos).observe(hoja, { childList: true });
 
 /* ---------- acciones ---------- */
 function meter(it) {
@@ -134,7 +130,7 @@ Object.assign(ACC, {
   deshacer() { moverHistoria('atras', 'adelante'); },
   rehacer() { moverHistoria('adelante', 'atras'); },
   carro() { ui.nota = null; ui.vista = 'carro'; pintarHoja(); },
-  pedidos() { ui.vista = 'pedidos'; pintarHoja(); },
+  pedidos() { ui.vista = 'pedidos'; pintar(); },
   async enviar() {
     const n = mesaActual(), items = carro(); if (!items.length || ui.enviando) return;
     if (!revisarCarro(n)) return;
@@ -220,5 +216,5 @@ async function consultar() {
 addEventListener('hashchange', consultar);
 document.addEventListener('visibilitychange', () => { consultar(); if (!document.hidden) contar(); });
 setInterval(() => { consultar(); contar(); }, 5000);
-setInterval(() => { if (!document.hidden) { pintar(); tiempos(); } }, 1000);
+setInterval(() => { if (!document.hidden) pintar(); }, 1000);
 pintar(); mostrarPuerta(); consultar(); contar();

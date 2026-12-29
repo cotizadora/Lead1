@@ -140,6 +140,7 @@ function pintarHoja() {
   hoja.querySelector('.pap')?.remove(); hoja.insertAdjacentHTML('afterbegin', html);
   if (!hoja.open) { hoja.showModal(); hoja.scrollTop = 0; } else { hoja.scrollTop = y; if (k) hoja.querySelector(k)?.focus(); }
 }
+let alPintar = null;
 function pintar() {
   const d = leer(), nueva = location.hash !== rutaPrevia; rutaPrevia = location.hash;
   if (nueva) ui.vista = null;
@@ -153,6 +154,7 @@ function pintar() {
     if (k && !nueva) app.querySelector(k)?.focus({ preventScroll: true });
   }
   if (ui.vista !== 'producto') pintarHoja();
+  alPintar?.();
 }
 let tAviso;
 function avisar(t) { const a = aviso; (hoja.open ? hoja : document.body).append(a); a.textContent = t; a.classList.add('ver'); clearTimeout(tAviso); tAviso = setTimeout(() => a.classList.remove('ver'), 2400); }

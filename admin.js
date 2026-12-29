@@ -22,7 +22,7 @@ async function insistir(fn, datos) {
 function enCola(f) {
   enCurso++;
   const t = cola.then(f).then(() => { conexion(true); return true; }, e => {
-    if (e.message === 'sesion') { if (dentro()) { cerrarSesion(); avisar('La sesión terminó. Entra de nuevo'); } }
+    if (e.message === 'sesion') { if (dentro()) { cerrarSesion(); avisar(GARZON ? 'Tu turno terminó. Escanea el QR de hoy' : 'La sesión terminó. Entra de nuevo'); } }
     else { if (e.message === 'ajena') avisar('Esa mesa ya no está a tu nombre'); else { conexion(false); avisar('No se guardó. Revisa el internet y hazlo de nuevo'); } Object.assign(leer(), { version: -1, cartaVersion: null }); }
     return false;
   }).then(bien => { enCurso--; pintar(); if (!bien) consultar(); return bien; });
@@ -57,7 +57,7 @@ async function consultar() {
     const r = GARZON ? await rpc('panel_garzon', { p_token: pase(), p_version: d.version }) : await rpc('panel', { p_token: pase(), p_version: d.version, p_carta: d.cartaVersion });
     if (!enCurso && dentro()) { if (r.mesas) recibir(r, o); if (primera && ui.voz) vigilar(true); }
     conexion(true); pintar();
-  } catch (e) { if (e.message !== 'sesion') conexion(false); else if (dentro()) { cerrarSesion(); avisar('La sesión terminó. Entra de nuevo'); } }
+  } catch (e) { if (e.message !== 'sesion') conexion(false); else if (dentro()) { cerrarSesion(); avisar(GARZON ? 'Tu turno terminó. Escanea el QR de hoy' : 'La sesión terminó. Entra de nuevo'); } }
   consultando = false;
 }
 
@@ -80,7 +80,7 @@ navigator.storage?.persist?.().catch(() => { });
 const campoClave = (id, nombre, texto, auto) => `<label class="et" for="${id}">${texto}</label><input class="campo" type="password" id="${id}" name="${nombre}" autocomplete="${auto}" autocapitalize="none" spellcheck="false" maxlength="60">`;
 const verClave = '<label class="op"><input type="checkbox" data-ver>Mostrar lo que escribo</label>';
 function vEntrada() {
-  if (GARZON) return `<div class="entrada"><img src="${RAIZ}img/emblema.webp" width="560" height="571" alt="Entre Cristales Bar"><h1>App del garzón</h1><form data-f="entrargarzon" novalidate><label class="et" for="g-n">Tu nombre</label><input class="campo" id="g-n" name="nombre" maxlength="24" autocomplete="given-name">${campoClave('g-c', 'clave', 'Clave de garzones', 'current-password')}${verClave}<button class="btn ancho">Entrar</button></form>${puedeInstalar() ? '<button class="btn sec ancho" data-a="instalar">Instalar en este teléfono</button>' : ''}</div>`;
+  if (GARZON) return `<div class="entrada"><img src="${RAIZ}img/emblema.webp" width="560" height="571" alt="Entre Cristales Bar"><h1>App del garzón</h1>${vAutorizar()}${puedeInstalar() ? '<button class="btn sec ancho" data-a="instalar">Instalar en este teléfono</button>' : ''}</div>`;
   return `<div class="entrada"><img src="${RAIZ}img/emblema.webp" width="560" height="571" alt="Entre Cristales Bar"><h1>Panel del local</h1><form data-f="entrar" novalidate><input type="text" name="usuario" value="administrador" autocomplete="username" hidden>${campoClave('c-e', 'clave', 'Contraseña', 'current-password')}${verClave}<label class="op"><input type="checkbox" name="queda">No volver a pedirla en este equipo</label><button class="btn ancho">Entrar</button></form>${puedeInstalar() ? '<button class="btn sec ancho" data-a="instalar">Instalar en este equipo</button>' : ''}</div>`;
 }
 

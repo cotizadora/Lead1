@@ -3,7 +3,8 @@
    Lo que puede hacer cada uno lo decide la base de datos según su pase, no esta página. */
 const GARZON = ROL === 'garzon';
 const MEDIOS = { efectivo: 'Efectivo', debito: 'Débito', credito: 'Crédito', transferencia: 'Transferencia' };
-const activos = d => (d.garzones || []).filter(g => g.activo);
+const turnoAbierto = d => !!d.turno && d.turno.vence > ahora();
+const activos = d => turnoAbierto(d) ? (d.garzones || []).filter(g => g.activo) : [];
 const nombreDe = (d, id) => (d.garzones || []).find(g => g.id === id)?.nombre || '';
 const cuantas = (n, una, varias) => n === 1 ? '1 ' + una : n + ' ' + varias;
 
@@ -29,15 +30,22 @@ function vReparto(d) {
   return `<div class="ed"><p>${total ? `Van ${cuantas(total, 'entrega', 'entregas')} en este turno.` : 'Todavía no hay entregas en este turno.'}</p><div class="reparto">${lista.map(g => `<div class="gb ${g.id === d.yo?.id ? 'yo' : ''}">${barra(g, g.id === d.yo?.id ? '<em>Tú</em>' : '')}</div>`).join('')}</div></div>`;
 }
 
-/* ---------- pestaña Garzones del panel ---------- */
+/* ---------- pestaña Garzones del panel ----------
+   El QR del turno lleva el código detrás del #, que nunca viaja al servidor de la página. */
 const enlaceGarzon = () => /^(localhost|127\.)/.test(location.hostname) ? PUBLICA + 'garzon/' : new URL(RAIZ + 'garzon/', location.href.split(/[?#]/)[0]).href;
+const enPartes = c => c.slice(0, 4) + ' ' + c.slice(4);
+function hastaCuando(ms) {
+  const dia = t => new Date(t).toDateString(), cuando = dia(ms) === dia(ahora()) ? 'hoy' : dia(ms) === dia(ahora() + 864e5) ? 'mañana' : 'el ' + new Date(ms).toLocaleDateString('es-CL');
+  return `${cuando} a las ${reloj(ms)}`;
+}
 function vGarzones(d) {
-  if (!d.hayClave) return `<div class="ed aj"><section><h2>Primero crea la clave de los garzones</h2><p>Es una sola para todos y distinta a la del panel. Con ella y su nombre, cada garzón entra a su propia app.</p><button class="btn ancho" data-a="clavegarzon">Crear la clave</button></section></div>`;
-  const q = qrcode(0, 'M'); q.addData(enlaceGarzon()); q.make();
+  if (!turnoAbierto(d)) return '<div class="ed aj"><section><h2>El turno de hoy no está abierto</h2><p>Al abrirlo aparece un QR nuevo. Cada garzón lo escanea con su app y queda autorizado para trabajar hasta las 8:00 de la mañana. El QR de ayer ya no sirve.</p><button class="btn ancho" data-a="abrirturno">Abrir el turno de hoy</button></section></div>';
+  const q = qrcode(0, 'M'); q.addData(enlaceGarzon() + '#turno=' + d.turno.codigo); q.make();
   const { lista, total } = conPorcentaje(d), l = lista.filter(g => g.activo);
-  return `<div class="ed aj"><section><h2>En turno: ${l.length}</h2>${l.length ? `<p>${total ? 'Porcentaje de las entregas de este turno. Arriba, quien lleva menos.' : 'Todavía no hay entregas en este turno.'}</p><div class="reparto">${l.map(g => `<div class="gb">${barra(g)}<button class="lnk" data-a="quitagarzon" data-x="${g.id}">${ui.seguro === 'g' + g.id ? 'Toca otra vez para confirmar' : 'Sacar del turno'}</button></div>`).join('')}</div>` : '<p>Nadie todavía. Aparecen solos cuando entran a su app.</p>'}</section>
-  <section><h2>La app del garzón</h2><p>Cada garzón escanea este código con su teléfono, escribe su nombre y la clave de garzones.</p><div class="qrg">${q.createSvgTag({ cellSize: 4, margin: 12, scalable: true })}</div><p class="enlace">${esc(enlaceGarzon())}</p></section>
-  <section class="pila"><button class="btn sec ancho" data-a="nuevogarzon">Agregar a alguien sin teléfono</button><button class="btn sec ancho" data-a="clavegarzon">Cambiar la clave de garzones</button></section></div>`;
+  return `<div class="ed aj"><section><h2>QR del turno de hoy</h2><p>Muéstraselo a cada garzón para que lo escanee. Sirve hasta ${hastaCuando(d.turno.vence)}.</p><div class="qrg">${q.createSvgTag({ cellSize: 4, margin: 12, scalable: true })}</div><p>Si a alguien no le funciona la cámara, que escriba este código:</p><p class="codigo">${enPartes(d.turno.codigo)}</p>
+  <button class="lnk" data-a="cambiaqr">${ui.seguro === 'qr' ? 'Toca otra vez para cambiarlo' : 'Cambiar el QR'}</button></section>
+  <section><h2>Autorizados hoy: ${l.length}</h2>${l.length ? `<p>${total ? 'Porcentaje de las entregas de este turno. Arriba, quien lleva menos.' : 'Todavía no hay entregas en este turno.'}</p><div class="reparto">${l.map(g => `<div class="gb">${barra(g)}<button class="lnk" data-a="quitagarzon" data-x="${g.id}">${ui.seguro === 'g' + g.id ? 'Toca otra vez para confirmar' : 'Sacar del turno'}</button></div>`).join('')}</div><p>Si sacas a alguien, el QR cambia solo y los demás siguen trabajando.</p>` : '<p>Nadie todavía. Aparecen solos cuando escanean el QR.</p>'}</section>
+  <section><button class="btn sec ancho" data-a="nuevogarzon">Agregar a alguien sin teléfono</button></section></div>`;
 }
 
 /* ---------- pestaña Pagos del panel ---------- */
@@ -82,18 +90,80 @@ Object.assign(HOJAS, {
     ${f.medio === 'efectivo' ? `<label class="et" for="pg-r">¿Con cuánto pagaron?</label><input class="campo" id="pg-r" data-pago="recibido" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="$" value="${esc(f.recibido)}"><div class="fp gr vuelto" data-p="vu">${!c.da ? '<span>Vuelto</span><b>$0</b>' : c.vuelto < 0 ? `<span>Faltan</span><b>${pesos(-c.vuelto)}</b>` : `<span>Dar de vuelto</span><b>${pesos(c.vuelto)}</b>`}</div><div class="opc dos" data-p="bi">${billetes(c.pagar).map((b, i) => `<button data-a="billete" data-x="${b}" aria-pressed="${c.da === b}"><span>${i || b !== c.pagar ? pesos(b) : 'Justo, ' + pesos(b)}</span></button>`).join('')}</div>` : ''}</div>
     <div class="fijo" data-p="pie">${pie(`<button class="btn" data-a="confirmapago" ${c.listo && !ui.pagando ? '' : 'disabled'}>${ui.pagando ? 'Guardando…' : 'Ya pagaron'}</button>`)}</div>`;
   },
-  clavegarzon(d) {
-    return tit(d.hayClave ? 'Cambiar la clave de garzones' : 'Crear la clave de garzones') + `<form data-f="clavegarzon" novalidate><label class="et" for="cg">Clave (6 letras o números como mínimo)</label><input class="campo" id="cg" name="clave" maxlength="60" autocomplete="off" autocapitalize="none" spellcheck="false"><p class="nota">${d.hayClave ? 'Todos los garzones tendrán que entrar de nuevo con la clave nueva.' : 'No uses la misma del panel. Anótala para dársela a los garzones.'}</p><button class="btn ancho">Guardar la clave</button></form>`;
+  escaner() {
+    return tit('Escanea el QR de hoy') + `<p class="nota">Apunta al QR que te muestra el administrador.</p><div class="visor"><video playsinline muted autoplay></video></div><button type="button" class="btn sec ancho" data-a="escribir">Escribir el código</button>`;
   },
   nuevogarzon() { return tit('Agregar garzón') + '<form data-f="nuevogarzon" novalidate><label class="et" for="ng">Nombre</label><input class="campo" id="ng" name="nombre" maxlength="24" autocomplete="off"><p class="nota">Podrás asignarle mesas. La entrega y el pago los marcas tú desde el panel.</p><button class="btn ancho">Agregar</button></form>'; },
   nombre(d) { return tit('Cambiar mi nombre') + `<form data-f="nombre" novalidate><label class="et" for="mn">Tu nombre</label><input class="campo" id="mn" name="nombre" maxlength="24" autocomplete="off" value="${esc(d.yo?.nombre || '')}"><button class="btn ancho">Guardar</button></form>`; }
 });
 
-const ERRORES = { espera: 'Demasiados intentos. Espera 10 minutos', clave: 'Esa clave no es', sinclave: 'Falta crear la clave de garzones en el panel', nombre: 'Escribe tu nombre', ocupado: 'Ese nombre ya lo usa otra persona' };
+/* ---------- autorización del día, en la app del garzón ---------- */
+const QUIEN = 'entre-cristales-garzon-nombre';
+const quienSoy = () => localStorage.getItem(QUIEN) || '';
+const limpiarCodigo = t => String(t).toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 8);
+/* Acepta el enlace del QR. Cualquier otro QR, como el de una mesa, no sirve. */
+const codigoDe = t => { const m = /#turno=([0-9A-Za-z]{8})$/.exec(String(t).trim()); return m ? m[1].toUpperCase() : ''; };
+function vAutorizar() {
+  const nombre = quienSoy(), campo = `<label class="et" for="g-n">Tu nombre</label><input class="campo" id="g-n" name="nombre" maxlength="24" autocomplete="given-name" value="${esc(nombre)}">`;
+  if (ui.codigo) return `<form data-f="entrargarzon" novalidate><p>Listo, leímos el QR de hoy.</p>${campo}<button class="btn ancho">Entrar</button></form>`;
+  return `<form data-f="entrargarzon" novalidate><p>Cada día, escanea el QR que te muestra el administrador para poder trabajar.</p>${campo}${ui.escribe
+    ? '<label class="et" for="g-c">Código de hoy</label><input class="campo codigo" id="g-c" name="clave" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="btn ancho">Entrar</button><button type="button" class="lnk" data-a="escanear">Mejor escanear el QR</button>'
+    : '<button class="btn ancho">Escanear el QR de hoy</button><button type="button" class="lnk" data-a="escribir">Escribir el código</button>'}</form>`;
+}
+async function autorizar(codigo) {
+  if (ui.entrando) return; ui.entrando = true; let r = null;
+  try { r = await rpc('entrar_garzon', { p_clave: codigo, p_nombre: quienSoy() }); } catch (x) { }
+  ui.entrando = false;
+  if (r?.token) { ui.codigo = null; ui.escribe = false; ui.vista = null; aviso.classList.remove('ver'); abrirSesion(r.token, true); pintar(); scrollTo(0, 0); return consultar(); }
+  /* Sin internet se guarda el código leído, para reintentar con un toque. */
+  ui.codigo = r ? null : codigo; ui.vista = null; pintar();
+  avisar(r ? ERRORES[r.error] : 'No hay conexión. Revisa el internet y toca Entrar');
+}
+let camara = null;
+function lector() {
+  if (window.jsQR) return Promise.resolve();
+  return new Promise((si, no) => { const s = document.createElement('script'); s.src = RAIZ + 'jsqr.js'; s.onload = si; s.onerror = () => { s.remove(); no(); }; document.head.append(s); });
+}
+async function escanear() {
+  if (camara) return; camara = 1; ui.vista = 'escaner'; ui.escribe = false; pintar();
+  const fin = t => { if (camara?.getTracks) camara.getTracks().forEach(x => x.stop()); camara = null; if (t) { ui.vista = null; ui.escribe = true; pintar(); avisar(t); } };
+  let s;
+  try { s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } } }); } catch (e) { return fin(e.name === 'NotAllowedError' ? 'La cámara está bloqueada. Dale permiso o escribe el código' : 'No pudimos abrir la cámara. Escribe el código'); }
+  camara = s;
+  try { await lector(); } catch (e) { return fin('No hay conexión. Prueba de nuevo o escribe el código'); }
+  const v = hoja.querySelector('video'); if (ui.vista !== 'escaner' || !v) return fin();
+  v.srcObject = s; await v.play().catch(() => { });
+  const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true }); let ajeno = 0;
+  while (ui.vista === 'escaner' && v.isConnected) {
+    if (v.videoWidth) {
+      const k = Math.min(1, 720 / Math.max(v.videoWidth, v.videoHeight)); c.width = v.videoWidth * k; c.height = v.videoHeight * k;
+      x.drawImage(v, 0, 0, c.width, c.height);
+      const q = jsQR(x.getImageData(0, 0, c.width, c.height).data, c.width, c.height, { inversionAttempts: 'dontInvert' }), codigo = q && codigoDe(q.data);
+      if (codigo) { navigator.vibrate?.(80); fin(); ui.vista = null; pintar(); return autorizar(codigo); }
+      if (q?.data && Date.now() - ajeno > 4000) { ajeno = Date.now(); avisar('Ese no es el QR del turno'); }
+    }
+    await pausa(150);
+  }
+  fin();
+}
+/* Si escanean con la cámara del teléfono, el código llega en el enlace. */
+function codigoDelEnlace() {
+  const c = GARZON && codigoDe(location.hash); if (!c) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  if (dentro()) return; ui.codigo = c; pintar(); if (quienSoy()) autorizar(c);
+}
+addEventListener('hashchange', codigoDelEnlace);
+addEventListener('DOMContentLoaded', codigoDelEnlace);
+document.addEventListener('input', e => { if (e.target.id === 'g-n') localStorage.setItem(QUIEN, e.target.value.trim().replace(/\s+/g, ' ')); });
+
+const ERRORES = { espera: 'Demasiados intentos. Espera 10 minutos', codigo: 'Ese código no es el de hoy. Pide el QR al administrador', sinturno: 'El administrador todavía no abre el turno de hoy', nombre: 'Escribe tu nombre', ocupado: 'Ese nombre ya lo usa otra persona' };
 Object.assign(ACC, {
   asignar() { ui.asigna = !ui.asigna; pintarHoja(); },
   asigna(x) { const [n, id] = x.split('|'); ui.asigna = false; cambiar(d => { d.mesas[n].garzon = id; }, 'asignar', { p_mesa: +n, p_garzon: id }); avisar(`Mesa ${n} para ${nombreDe(leer(), id)}`); },
-  clavegarzon() { ui.vista = 'clavegarzon'; pintarHoja(); },
+  escanear() { ui.escribe = false; pintar(); FORMAS.entrargarzon(app.querySelector('[data-f=entrargarzon]')); },
+  escribir() { ui.vista = null; ui.escribe = true; pintar(); app.querySelector('#g-c')?.focus(); },
+  abrirturno() { cambiar(() => { }, 'abrir_turno', {}).then(b => b && avisar('Turno abierto')); },
+  cambiaqr() { if (seguro('qr')) cambiar(() => { }, 'abrir_turno', {}).then(b => b && avisar('QR cambiado. El anterior ya no sirve')); },
   nuevogarzon() { ui.vista = 'nuevogarzon'; pintarHoja(); },
   cambianombre() { ui.vista = 'nombre'; pintarHoja(); },
   quitagarzon(x) { if (seguro('g' + x)) cambiar(d => { d.garzones = d.garzones.filter(g => g.id !== x); Object.values(d.mesas).forEach(m => { if (m.garzon === x) m.garzon = null; }); }, 'quitar_garzon', { p_garzon: x }); },
@@ -129,10 +199,6 @@ document.addEventListener('input', e => {
   hojaPrevia = html;
 });
 Object.assign(FORMAS, {
-  clavegarzon(form) {
-    const v = form.elements.clave.value.trim(); if (v.length < 6) { form.elements.clave.focus(); return avisar('Necesita 6 letras o números'); }
-    ui.vista = null; pintarHoja(); cambiar(d => { d.hayClave = true; }, 'clave_garzones', { p_clave: v }).then(b => b && avisar('Clave de garzones guardada'));
-  },
   nuevogarzon(form) {
     const v = form.elements.nombre.value.trim(); if (v.length < 2) { form.elements.nombre.focus(); return avisar('Escribe su nombre'); }
     ui.vista = null; pintarHoja(); cambiar(() => { }, 'sumar_garzon', { p_nombre: v }).then(b => b && avisar('Agregado: ' + v));
@@ -140,14 +206,14 @@ Object.assign(FORMAS, {
   async nombre(form) {
     const v = form.elements.nombre.value.trim(); if (v.length < 2) { form.elements.nombre.focus(); return avisar('Escribe tu nombre'); }
     let r = null; const bien = await enCola(async () => { const o = ++orden; r = await insistir('cambiar_nombre', { p_nombre: v }); if (!r.error) adoptar(r, o); });
-    if (!bien) return; if (r.error) return avisar(ERRORES[r.error]); ui.vista = null; pintar(); avisar('Nombre cambiado');
+    if (!bien) return; if (r.error) return avisar(ERRORES[r.error]); localStorage.setItem(QUIEN, v); ui.vista = null; pintar(); avisar('Nombre cambiado');
   },
-  async entrargarzon(form) {
-    const b = form.querySelector('.btn'), e = form.elements;
-    if (e.nombre.value.trim().length < 2) { e.nombre.focus(); return avisar('Escribe tu nombre'); }
-    if (!e.clave.value) { e.clave.focus(); return avisar('Escribe la clave de garzones'); }
-    b.disabled = true; let r; try { r = await rpc('entrar_garzon', { p_clave: e.clave.value.trim(), p_nombre: e.nombre.value }); } catch (x) { b.disabled = false; return avisar('No hay conexión. Revisa el internet y prueba de nuevo'); }
-    b.disabled = false; if (!r.token) return avisar(ERRORES[r.error]);
-    aviso.classList.remove('ver'); abrirSesion(r.token, true); pintar(); scrollTo(0, 0); consultar();
+  entrargarzon(form) {
+    const e = form.elements;
+    if (quienSoy().length < 2) { e.nombre.focus(); return avisar('Escribe tu nombre'); }
+    if (ui.codigo) return autorizar(ui.codigo);
+    if (!e.clave) return escanear();
+    const c = limpiarCodigo(e.clave.value); if (c.length < 8) { e.clave.focus(); return avisar('El código tiene 8 letras y números'); }
+    autorizar(c);
   }
 });

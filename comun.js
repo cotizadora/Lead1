@@ -65,7 +65,7 @@ function recibir(r, n) {
   const d = leer();
   if (r.carta) { d.carta = r.carta; limpiarFotos(r.carta); }
   if (r.carta_version !== undefined) d.cartaVersion = r.carta_version;
-  if (r.mesas) Object.assign(d, { mesas: r.mesas, version: r.version, limites: r.limites, prom: r.prom || 0, garzones: r.garzones || [], hayClave: r.hay_clave, yo: r.yo });
+  if (r.mesas) Object.assign(d, { mesas: r.mesas, version: r.version, limites: r.limites, prom: r.prom || 0, garzones: r.garzones || [], turno: r.turno || null, yo: r.yo });
   guardar(d);
 }
 function limpiarFotos(carta) {

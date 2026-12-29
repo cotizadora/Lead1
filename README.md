@@ -4,7 +4,7 @@ Carta y comanda del restobar Entre Cristales. El cliente escanea el QR de su mes
 
 - `#/mesa/7`: vista del cliente (mesas 1 a 24)
 - `admin/`: panel del local, con contraseña: mesas por atender, servidas y libres, avisos de voz, productos y stock, QR por mesa y reinicio de mesas. Se instala como app (`admin/manifest.webmanifest`, `admin/sw.js`); la página del cliente nunca ofrece instalarse
-- `garzon/`: app del garzón, instalable. Entra con su nombre y la clave de garzones, ve solo las mesas que le asignó el panel, marca la entrega, corrige etapas y registra el pago
+- `garzon/`: app del garzón, instalable. Cada día escanea el QR del turno que abre el administrador, ve solo las mesas que le asignó el panel, marca la entrega, corrige etapas y registra el pago
 - `qr-mesas.pdf`: las 24 tarjetas para imprimir, 4 por hoja
 
 El cliente (`index.html`, `cliente.js`) y el panel (`admin/`, `admin.js`) son páginas separadas y no se enlazan entre sí; comparten `comun.js` y `carta.js`.
@@ -13,11 +13,13 @@ Los pedidos, la carta, las fotos y la contraseña viven en una base de datos Sup
 
 Al tocar "Agregar", lo elegido aparece en el panel como "Eligiendo, aún no piden", sin reloj ni voz (`base-de-datos/002-eligiendo.sql`). Al tocar "Pedir ahora", la mesa pasa a "Por atender" y empieza a correr el tiempo.
 
-Garzones, asignación de mesas y pagos están en `base-de-datos/003-garzones-y-pagos.sql` y `equipo.js`. El porcentaje de cada garzón son sus entregas sobre el total desde el último reinicio de mesas. La propina parte en 10 % y se redondea a la decena. No hay cobro en línea: solo se anota cómo pagaron.
+Garzones, asignación de mesas y pagos están en `base-de-datos/003-garzones-y-pagos.sql` y `equipo.js`. El porcentaje de cada garzón son sus entregas sobre el total desde que abrió el turno o desde el último reinicio de mesas. La propina parte en 10 % y se redondea a la decena. No hay cobro en línea: solo se anota cómo pagaron.
+
+En Garzones, el administrador abre el turno del día y aparece un QR (`base-de-datos/004-turno-del-dia.sql`). Autoriza hasta las 8:00 de la mañana siguiente, para no cortar la noche. Al sacar a alguien del turno el QR cambia solo.
 
 El panel consulta cada 1,5 segundos y el cliente cada 5. Si se corta la conexión, ambos lo avisan. Al liberar o reiniciar mesas, las ventas quedan guardadas como cerradas.
 
-`qrcode.js` es qrcode-generator (MIT, Kazuhiko Arase). Tipografías Rye y Barlow Semi Condensed (SIL OFL).
+`qrcode.js` es qrcode-generator (MIT, Kazuhiko Arase). `jsqr.js` es jsQR 1.4.0 (Apache 2.0, `jsqr.LICENSE`). Tipografías Rye y Barlow Semi Condensed (SIL OFL).
 
 Fotos de productos en `img/p/` y sonido de la puerta en `sonido/`: Wikimedia Commons, con autor y licencia en `creditos.html`.
 

@@ -64,6 +64,8 @@ function meter(it) {
 }
 function nuevoItem(id, n, op = '', nota = '') { return { ...item(id, n, op, nota), precio: PROD[id].precio }; }
 const envios = {};
+/* Sin randomUUID, que falta en teléfonos antiguos. */
+const idPedido = () => [...crypto.getRandomValues(new Uint8Array(16))].map(x => x.toString(16).padStart(2, '0')).join('');
 /* Saca lo agotado y corrige precios. Responde si el pedido quedó listo para enviar. */
 function revisarCarro(n) {
   leer(); const items = carros[n] || [];
@@ -81,7 +83,7 @@ Object.assign(ACC, {
     const n = mesaActual(), items = carro(); if (!items.length || ui.enviando) return;
     if (!revisarCarro(n)) return;
     /* El mismo pedido lleva siempre el mismo número: si se reintenta, el local lo recibe una sola vez. */
-    const e = envios[n] ??= { id: crypto.randomUUID() }; e.firma = JSON.stringify(items);
+    const e = envios[n] ??= { id: idPedido() }; e.firma = JSON.stringify(items);
     ui.enviando = true; enCurso++; pintar();
     let r = null; const o = ++orden;
     try { r = await rpc('pedir', { p_mesa: n, p_id: e.id, p_items: items.map(i => ({ id: i.id, cant: i.cant, op: i.op, nota: i.nota })), p_total: suma(items) }); } catch (x) { }

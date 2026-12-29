@@ -49,10 +49,10 @@ let desfase = 0, orden = 0, recibido = 0, enCurso = 0, fallas = 0, cola = Promis
 /* Hora del servidor, para que un teléfono con el reloj corrido no cambie los minutos. */
 const ahora = () => Date.now() + desfase;
 async function rpc(fn, datos) {
-  let r;
-  try { r = await fetch(`${SERVIDOR}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: LLAVE, 'Content-Type': 'application/json' }, body: JSON.stringify(datos), signal: AbortSignal.timeout(12000) }); }
-  catch (e) { throw new Error('red'); }
-  const t = await r.text(); let j = null; try { j = t ? JSON.parse(t) : null; } catch (e) { throw new Error('red'); }
+  let r; const corte = new AbortController(), t0 = setTimeout(() => corte.abort(), 12000);
+  try { r = await fetch(`${SERVIDOR}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: LLAVE, 'Content-Type': 'application/json' }, body: JSON.stringify(datos), signal: corte.signal }); datos = await r.text(); }
+  catch (e) { throw new Error('red'); } finally { clearTimeout(t0); }
+  const t = datos; let j = null; try { j = t ? JSON.parse(t) : null; } catch (e) { throw new Error('red'); }
   if (!r.ok) throw new Error(j?.message === 'sesion' ? 'sesion' : 'red');
   if (j?.ahora) { const a = j.ahora - Date.now(); if (Math.abs(a - desfase) > 1500) desfase = a; }
   return j;

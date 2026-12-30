@@ -5,6 +5,7 @@ Carta y comanda del restobar Entre Cristales. El cliente escanea el QR de su mes
 - `#/mesa/7`: vista del cliente (mesas 1 a 24)
 - `admin/`: panel del local, con contraseña: mesas por atender, servidas y libres, avisos de voz, productos y stock, QR por mesa y reinicio de mesas. Se instala como app (`admin/manifest.webmanifest`, `admin/sw.js`); la página del cliente nunca ofrece instalarse
 - `garzon/`: app del garzón, instalable. Cada día escanea el QR del turno que abre el administrador, ve solo las mesas que le asignó el panel, marca la entrega, corrige etapas y registra el pago
+- `prueba/`: página suelta para probar con tres teléfonos; no se enlaza desde la carta ni el panel
 - `qr-mesas.pdf`: las 24 tarjetas para imprimir, 4 por hoja
 
 El cliente (`index.html`, `cliente.js`) y el panel (`admin/`, `admin.js`) son páginas separadas y no se enlazan entre sí; comparten `comun.js` y `carta.js`.

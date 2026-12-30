@@ -16,9 +16,9 @@ Al tocar "Agregar", lo elegido aparece en el panel como "Eligiendo, aún no pide
 
 Al pedir, el cliente ve abajo una línea de tiempo (`seguimiento.js`) que avanza sola con la etapa que marca el local: recibido, preparando, en camino y entregado. Diez minutos después de la entrega se guarda. El cliente no tiene botón para llamar a quien atiende.
 
-Garzones, asignación de mesas y pagos están en `base-de-datos/003-garzones-y-pagos.sql` y `equipo.js`. El porcentaje de cada garzón son sus entregas sobre el total desde que abrió el turno o desde el último reinicio de mesas. La propina parte en 10 % y se redondea a la decena. No hay cobro en línea: solo se anota cómo pagaron.
+Garzones, asignación de mesas y pagos están en `base-de-datos/003-garzones-y-pagos.sql` y `equipo.js`. El porcentaje de cada garzón son sus entregas sobre el total desde que abrió el turno o desde el último reinicio de mesas. La propina parte en 10 % y se redondea a la decena. No hay cobro en línea: solo se anota cómo pagaron. En Pagos y propinas se junta el total y se ve el reparto en partes iguales o según las cuentas cobradas por cada uno; es un cálculo en pantalla, no mueve dinero.
 
-En Garzones, el administrador abre el turno del día y aparece un QR (`base-de-datos/004-turno-del-dia.sql`). Autoriza hasta las 8:00 de la mañana siguiente, para no cortar la noche. Al sacar a alguien del turno el QR cambia solo.
+En Garzones, el QR del turno aparece listo al entrar, salvo que queden pagos del turno anterior por revisar; en ese caso se abre con un botón. También se puede enviar el acceso por WhatsApp. Si la cámara en vivo no abre, el garzón toma una foto del QR (`base-de-datos/004-turno-del-dia.sql`). Autoriza hasta las 8:00 de la mañana siguiente, para no cortar la noche. Al sacar a alguien del turno el QR cambia solo.
 
 El panel consulta cada 1,5 segundos y el cliente cada 5. Si se corta la conexión, ambos lo avisan. Al liberar o reiniciar mesas, las ventas quedan guardadas como cerradas.
 

@@ -2,6 +2,7 @@
 /* Pedidos, carta y contraseña viven en la base de datos (base-de-datos/esquema.sql).
    El navegador solo guarda una copia para abrir rápido. */
 /* Carpeta raíz del sitio, para que el panel encuentre las imágenes desde admin/. */
+const VERSION = 'Versión 15';
 const RAIZ = document.documentElement.dataset.raiz || '';
 /* 'panel', 'garzon' o vacío para el cliente. */
 const ROL = document.documentElement.dataset.rol || '';

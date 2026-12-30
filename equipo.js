@@ -39,13 +39,52 @@ function hastaCuando(ms) {
   return `${cuando} a las ${reloj(ms)}`;
 }
 function vGarzones(d) {
-  if (!turnoAbierto(d)) return '<div class="ed aj"><section><h2>El turno de hoy no está abierto</h2><p>Al abrirlo aparece un QR nuevo. Cada garzón lo escanea con su app y queda autorizado para trabajar hasta las 8:00 de la mañana. El QR de ayer ya no sirve.</p><button class="btn ancho" data-a="abrirturno">Abrir el turno de hoy</button></section></div>';
+  if (!turnoAbierto(d)) return '<div class="ed aj"><section><h2>El turno de hoy no está abierto</h2><p>Al abrirlo aparece un QR nuevo. Cada garzón lo escanea con su app y queda autorizado para trabajar hasta las 8:00 de la mañana. El QR de ayer ya no sirve.</p>' + (ui.pagos?.length && !ui.abriendo ? '<p><b>Al abrirlo, los pagos y propinas empiezan de cero.</b> Revisa antes el reparto en Pagos y propinas.</p>' : '') + `<button class="btn ancho" data-a="abrirturno" ${ui.abriendo ? 'disabled' : ''}>${ui.abriendo ? 'Preparando el QR…' : 'Abrir el turno de hoy'}</button></section></div>`;
   const q = qrcode(0, 'M'); q.addData(enlaceGarzon() + '#turno=' + d.turno.codigo); q.make();
-  const { lista, total } = conPorcentaje(d), l = lista.filter(g => g.activo);
-  return `<div class="ed aj"><section><h2>QR del turno de hoy</h2><p>Muéstraselo a cada garzón para que lo escanee. Sirve hasta ${hastaCuando(d.turno.vence)}.</p><div class="qrg">${q.createSvgTag({ cellSize: 4, margin: 12, scalable: true })}</div><p>Si a alguien no le funciona la cámara, que escriba este código:</p><p class="codigo">${enPartes(d.turno.codigo)}</p>
+  const { lista, total } = conPorcentaje(d), l = lista.filter(g => g.activo), enlace = enlaceGarzon() + '#turno=' + d.turno.codigo;
+  return `<div class="ed aj"><section><h2>QR del turno de hoy</h2><p>Muéstraselo a cada garzón para que lo escanee. Sirve hasta ${hastaCuando(d.turno.vence)}.</p><div class="qrg">${q.createSvgTag({ cellSize: 4, margin: 12, scalable: true })}</div><p>¿No le funciona la cámara? Mándale el acceso. Entra tocando el enlace, sin escanear.</p><div class="pila"><a class="btn ancho" href="https://wa.me/?text=${encodeURIComponent('Entre Cristales, tu acceso de hoy a la app del garzón: ' + enlace)}" target="_blank" rel="noopener">Enviar acceso por WhatsApp</a><button class="btn sec ancho" data-a="copiaacceso" data-x="${enlace}">Copiar el enlace</button></div><p class="ocod">O que escriba este código:</p><p class="codigo">${enPartes(d.turno.codigo)}</p>
   <button class="lnk" data-a="cambiaqr">${ui.seguro === 'qr' ? 'Toca otra vez para cambiarlo' : 'Cambiar el QR'}</button></section>
   <section><h2>Autorizados hoy: ${l.length}</h2>${l.length ? `<p>${total ? 'Porcentaje de las entregas de este turno. Arriba, quien lleva menos.' : 'Todavía no hay entregas en este turno.'}</p><div class="reparto">${l.map(g => `<div class="gb">${barra(g)}<button class="lnk" data-a="quitagarzon" data-x="${g.id}">${ui.seguro === 'g' + g.id ? 'Toca otra vez para confirmar' : 'Sacar del turno'}</button></div>`).join('')}</div><p>Si sacas a alguien, el QR cambia solo y los demás siguen trabajando.</p>` : '<p>Nadie todavía. Aparecen solos cuando escanean el QR.</p>'}</section>
   <section><button class="btn sec ancho" data-a="nuevogarzon">Agregar a alguien sin teléfono</button></section></div>`;
+}
+
+/* Al entrar a Garzones el QR del día ya aparece hecho. Si quedan pagos del turno anterior no se abre solo,
+   porque abrir un turno empieza la cuenta de cero y se perdería de vista el reparto de propinas. */
+async function qrListo() {
+  if (GARZON || turnoAbierto(leer()) || ui.abriendo) return;
+  try { ui.pagos = await rpc('ver_pagos', { p_token: pase() }); ui.pagosV = leer().version; } catch (e) { return; }
+  if (ui.tab !== 'garzones' || turnoAbierto(leer())) return;
+  if (ui.pagos.length) pintar(); else ACC.abrirturno();
+}
+
+/* ---------- propinas ----------
+   Se juntan todas y se reparten en partes iguales o según las mesas atendidas, que son las cuentas cobradas de cada uno.
+   Va de a $10, y lo que sobra se da a quien quedó más lejos de su parte exacta: la suma siempre calza con el total. */
+const MODO = 'entre-cristales-propinas';
+const modoPropinas = () => localStorage.getItem(MODO) === 'mesas' ? 'mesas' : 'iguales';
+function repartir(d, pagos, modo) {
+  const g = new Map((d.garzones || []).map(x => [x.nombre, { nombre: x.nombre, mesas: 0, junto: 0 }]));
+  let sin = 0, pozo = 0;
+  for (const p of pagos) {
+    pozo += p.propina; if (!p.garzon) { sin++; continue; }
+    if (!g.has(p.garzon)) g.set(p.garzon, { nombre: p.garzon, mesas: 0, junto: 0 });
+    const x = g.get(p.garzon); x.mesas++; x.junto += p.propina;
+  }
+  const lista = [...g.values()], peso = x => modo === 'mesas' ? x.mesas : 1, suma = lista.reduce((a, x) => a + peso(x), 0), partes = Math.round(pozo / 10);
+  if (suma) {
+    lista.forEach(x => { const e = partes * peso(x) / suma; x.n = Math.floor(e); x.resto = e - x.n; x.pct = peso(x) * 100 / suma; });
+    let falta = partes - lista.reduce((a, x) => a + x.n, 0);
+    [...lista].sort((a, b) => b.resto - a.resto || b.mesas - a.mesas || a.nombre.localeCompare(b.nombre)).forEach(x => { if (falta > 0 && peso(x)) { x.n++; falta--; } });
+    lista.forEach(x => x.toca = x.n * 10);
+  }
+  return { pozo, sin, suma, lista: lista.sort((a, b) => (b.toca || 0) - (a.toca || 0) || b.mesas - a.mesas || a.nombre.localeCompare(b.nombre)) };
+}
+function vPropinas(d, l) {
+  const modo = modoPropinas(), r = repartir(d, l, modo), pc = n => String(Math.round(n * 10) / 10).replace('.', ',') + '%';
+  return `<section class="prop"><div class="fp gr"><span>Total de propinas</span><b>${pesos(r.pozo)}</b></div>
+  <h2>¿Cómo se reparten?</h2><div class="opc">${[['iguales', 'Partes iguales'], ['mesas', 'Según mesas atendidas']].map(([k, t]) => `<button data-a="modoprop" data-x="${k}" aria-pressed="${modo === k}"><span>${t}</span></button>`).join('')}</div>
+  ${!r.lista.length ? '<p>Todavía no hay garzones en este turno.</p>' : !r.suma ? '<p>Ninguna cuenta cobrada tiene garzón asignado. Usa partes iguales.</p>' : `<div class="reparto">${r.lista.map(x => `<div class="gb"><span class="bn">${esc(x.nombre)}</span><b>${pesos(x.toca)}</b><span class="riel"><i style="width:${x.pct}%"></i></span><small>${pc(x.pct)} del total. Atendió ${cuantas(x.mesas, 'mesa', 'mesas')} y le dejaron ${pesos(x.junto)}</small></div>`).join('')}</div>`}
+  ${r.sin ? `<p>${r.sin === 1 ? 'Hay 1 mesa cobrada' : `Hay ${r.sin} mesas cobradas`} sin garzón. Su propina está en el total y se reparte entre todos.</p>` : ''}</section>`;
 }
 
 /* ---------- pestaña Pagos del panel ---------- */
@@ -60,9 +99,8 @@ function vPagos(d) {
   const l = ui.pagos; if (!l) return '<p class="vacia">Cargando los pagos…</p>';
   if (!l.length) return '<p class="vacia">Todavía no hay pagos en este turno.</p>';
   const s = (x, c) => x.reduce((a, p) => a + p[c], 0), fila = (t, v, c = '') => `<div class="fp ${c}"><span>${t}</span><b>${pesos(v)}</b></div>`;
-  const por = [...new Set(l.map(p => p.garzon || 'Sin garzón'))].map(g => [g, s(l.filter(p => (p.garzon || 'Sin garzón') === g), 'propina')]).sort((a, b) => b[1] - a[1]);
   return `<div class="ed aj"><section>${fila('Ventas', s(l, 'total'), 'gr')}${Object.entries(MEDIOS).map(([k, t]) => [t, l.filter(p => p.medio === k)]).filter(x => x[1].length).map(([t, x]) => fila(t + ', con propina', s(x, 'total') + s(x, 'propina'))).join('')}</section>
-  <section>${fila('Propinas', s(l, 'propina'), 'gr')}${por.map(([g, v]) => fila(esc(g), v)).join('')}</section>
+  ${vPropinas(d, l)}
   <section><h2>Detalle</h2>${l.map(p => `<div class="pagado"><p><b>Mesa ${p.mesa}</b><span>${reloj(p.hora)}</span></p><p><span>${MEDIOS[p.medio]}${p.garzon ? ', ' + esc(p.garzon) : ''}</span><b>${pesos(p.total + p.propina)}</b></p><small>Cuenta ${pesos(p.total)}, ${p.propina ? `propina ${String(+p.porcentaje).replace('.', ',')}% ${pesos(p.propina)}` : 'sin propina'}${p.medio === 'efectivo' ? `. Pagó con ${pesos(p.recibido)}, vuelto ${pesos(p.vuelto)}` : ''}</small><button class="lnk" data-a="anulapago" data-x="${p.id}">${ui.seguro === 'p' + p.id ? 'Toca otra vez para anular el pago' : 'Anular este pago'}</button></div>`).join('')}</section></div>`;
 }
 
@@ -91,7 +129,7 @@ Object.assign(HOJAS, {
     <div class="fijo" data-p="pie">${pie(`<button class="btn" data-a="confirmapago" ${c.listo && !ui.pagando ? '' : 'disabled'}>${ui.pagando ? 'Guardando…' : 'Ya pagaron'}</button>`)}</div>`;
   },
   escaner() {
-    return tit('Escanea el QR de hoy') + `<p class="nota">Apunta al QR que te muestra el administrador.</p><div class="visor"><video playsinline muted autoplay></video></div><button type="button" class="btn sec ancho" data-a="escribir">Escribir el código</button>`;
+    return tit('Escanea el QR de hoy') + `<p class="nota">Apunta al QR que te muestra el administrador.</p><div class="visor"><video playsinline muted autoplay></video></div><p class="nota">Si el teléfono pregunta por la cámara, toca Permitir.</p><button type="button" class="btn sec ancho" data-a="sincamara">No se ve la cámara</button>`;
   },
   nuevogarzon() { return tit('Agregar garzón') + '<form data-f="nuevogarzon" novalidate><label class="et" for="ng">Nombre</label><input class="campo" id="ng" name="nombre" maxlength="24" autocomplete="off"><p class="nota">Podrás asignarle mesas. La entrega y el pago los marcas tú desde el panel.</p><button class="btn ancho">Agregar</button></form>'; },
   nombre(d) { return tit('Cambiar mi nombre') + `<form data-f="nombre" novalidate><label class="et" for="mn">Tu nombre</label><input class="campo" id="mn" name="nombre" maxlength="24" autocomplete="off" value="${esc(d.yo?.nombre || '')}"><button class="btn ancho">Guardar</button></form>`; }
@@ -108,6 +146,7 @@ function vAutorizar() {
   if (ui.codigo) return `<form data-f="entrargarzon" novalidate><p>Listo, leímos el QR de hoy.</p>${campo}<button class="btn ancho">Entrar</button></form>`;
   return `<form data-f="entrargarzon" novalidate><p>Cada día, escanea el QR que te muestra el administrador para poder trabajar.</p>${campo}${ui.escribe
     ? '<label class="et" for="g-c">Código de hoy</label><input class="campo codigo" id="g-c" name="clave" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="btn ancho">Entrar</button><button type="button" class="lnk" data-a="escanear">Mejor escanear el QR</button>'
+    : ui.sincam ? `<p class="sincam" role="alert">${esc(ui.sincam)}</p><label class="btn ancho" for="g-f">Tomar una foto del QR</label><input type="file" id="g-f" accept="image/*" capture="environment"><button type="button" class="lnk" data-a="escanear">Probar la cámara otra vez</button><button type="button" class="lnk" data-a="escribir">Escribir el código</button>`
     : '<button class="btn ancho">Escanear el QR de hoy</button><button type="button" class="lnk" data-a="escribir">Escribir el código</button>'}</form>`;
 }
 async function autorizar(codigo) {
@@ -119,33 +158,57 @@ async function autorizar(codigo) {
   ui.codigo = r ? null : codigo; ui.vista = null; pintar();
   avisar(r ? ERRORES[r.error] : 'No hay conexión. Revisa el internet y toca Entrar');
 }
-let camara = null;
+let camara = null, intento = 0;
 function lector() {
   if (window.jsQR) return Promise.resolve();
   return new Promise((si, no) => { const s = document.createElement('script'); s.src = RAIZ + 'jsqr.js'; s.onload = si; s.onerror = () => { s.remove(); no(); }; document.head.append(s); });
 }
+if (GARZON) addEventListener('load', () => lector().catch(() => { }));
+function soltarCamara() { intento++; camara?.getTracks().forEach(x => x.stop()); camara = null; }
+/* Sin cámara en vivo queda a la vista la foto del QR, que usa la cámara propia del teléfono y no necesita permiso. */
+function sinCamara(t) { soltarCamara(); ui.vista = null; ui.escribe = false; ui.sincam = t; pintar(); }
+/* Con el código leído se entra al tiro; si falta el nombre, se pide después. */
+function leido(c) { soltarCamara(); navigator.vibrate?.(80); ui.vista = null; ui.sincam = null; if (quienSoy().length > 1) { pintar(); return autorizar(c); } ui.codigo = c; pintar(); app.querySelector('#g-n')?.focus(); }
 async function escanear() {
-  if (camara) return; camara = 1; ui.vista = 'escaner'; ui.escribe = false; pintar();
-  const fin = t => { if (camara?.getTracks) camara.getTracks().forEach(x => x.stop()); camara = null; if (t) { ui.vista = null; ui.escribe = true; pintar(); avisar(t); } };
+  soltarCamara(); const yo = intento, sigue = () => intento === yo && ui.vista === 'escaner';
+  ui.vista = 'escaner'; ui.escribe = false; pintar();
   let s;
-  try { s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } } }); } catch (e) { return fin(e.name === 'NotAllowedError' ? 'La cámara está bloqueada. Dale permiso o escribe el código' : 'No pudimos abrir la cámara. Escribe el código'); }
+  try {
+    const pedir = video => navigator.mediaDevices.getUserMedia({ video });
+    try { s = await pedir({ facingMode: 'environment', width: { ideal: 1280 } }); } catch (e) { if (e.name === 'NotAllowedError' || !navigator.mediaDevices) throw e; s = await pedir(true); }
+  } catch (e) { if (sigue()) sinCamara(e.name === 'NotAllowedError' ? 'La cámara está bloqueada en este teléfono. Usa una foto: no necesita permiso.' : 'Aquí no se puede abrir la cámara en vivo. Usa una foto.'); return; }
+  if (!sigue()) return s.getTracks().forEach(x => x.stop());
   camara = s;
-  try { await lector(); } catch (e) { return fin('No hay conexión. Prueba de nuevo o escribe el código'); }
-  const v = hoja.querySelector('video'); if (ui.vista !== 'escaner' || !v) return fin();
+  try { await lector(); } catch (e) { if (sigue()) sinCamara('No hay conexión. Revisa el internet y prueba de nuevo.'); return; }
+  const v = hoja.querySelector('video'); if (!sigue() || !v) { if (intento === yo) soltarCamara(); return; }
   v.srcObject = s; await v.play().catch(() => { });
   const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true }); let ajeno = 0;
-  while (ui.vista === 'escaner' && v.isConnected) {
+  while (sigue() && v.isConnected) {
     if (v.videoWidth) {
       const k = Math.min(1, 720 / Math.max(v.videoWidth, v.videoHeight)); c.width = v.videoWidth * k; c.height = v.videoHeight * k;
       x.drawImage(v, 0, 0, c.width, c.height);
       const q = jsQR(x.getImageData(0, 0, c.width, c.height).data, c.width, c.height, { inversionAttempts: 'dontInvert' }), codigo = q && codigoDe(q.data);
-      if (codigo) { navigator.vibrate?.(80); fin(); ui.vista = null; pintar(); return autorizar(codigo); }
+      if (codigo) return leido(codigo);
       if (q?.data && Date.now() - ajeno > 4000) { ajeno = Date.now(); avisar('Ese no es el QR del turno'); }
     }
     await pausa(150);
   }
-  fin();
+  if (intento === yo) soltarCamara();
 }
+/* Lee el QR de una foto, probando varios tamaños porque de muy cerca o muy lejos cambia cuál resulta. */
+async function leerFoto(archivo) {
+  avisar('Leyendo la foto…'); let otro = false;
+  try {
+    await lector(); const b = await createImageBitmap(archivo), c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true });
+    for (const lado of [900, 500, 1500, 2200]) {
+      const k = Math.min(1, lado / Math.max(b.width, b.height)); c.width = Math.round(b.width * k); c.height = Math.round(b.height * k); x.drawImage(b, 0, 0, c.width, c.height);
+      const q = jsQR(x.getImageData(0, 0, c.width, c.height).data, c.width, c.height), codigo = q && codigoDe(q.data);
+      if (codigo) return leido(codigo); if (q?.data) otro = true;
+    }
+  } catch (e) { return avisar('No pudimos leer la foto. Prueba con otra'); }
+  avisar(otro ? 'Ese no es el QR del turno' : 'No se ve el QR en la foto. Acércate y toma otra');
+}
+document.addEventListener('change', e => { if (e.target.id === 'g-f' && e.target.files[0]) { const f = e.target.files[0]; e.target.value = ''; leerFoto(f); } });
 /* Si escanean con la cámara del teléfono, el código llega en el enlace. */
 function codigoDelEnlace() {
   const c = GARZON && codigoDe(location.hash); if (!c) return;
@@ -160,9 +223,12 @@ const ERRORES = { espera: 'Demasiados intentos. Espera 10 minutos', codigo: 'Ese
 Object.assign(ACC, {
   asignar() { ui.asigna = !ui.asigna; pintarHoja(); },
   asigna(x) { const [n, id] = x.split('|'); ui.asigna = false; cambiar(d => { d.mesas[n].garzon = id; }, 'asignar', { p_mesa: +n, p_garzon: id }); avisar(`Mesa ${n} para ${nombreDe(leer(), id)}`); },
-  escanear() { ui.escribe = false; pintar(); FORMAS.entrargarzon(app.querySelector('[data-f=entrargarzon]')); },
-  escribir() { ui.vista = null; ui.escribe = true; pintar(); app.querySelector('#g-c')?.focus(); },
-  abrirturno() { cambiar(() => { }, 'abrir_turno', {}).then(b => b && avisar('Turno abierto')); },
+  escanear() { ui.sincam = null; escanear(); },
+  sincamara() { sinCamara('Toma una foto del QR con la cámara del teléfono.'); },
+  escribir() { soltarCamara(); ui.vista = null; ui.escribe = true; pintar(); app.querySelector('#g-c')?.focus(); },
+  abrirturno() { if (ui.abriendo) return; ui.abriendo = true; cambiar(() => { }, 'abrir_turno', {}).then(b => { ui.abriendo = false; pintar(); if (b) avisar('QR de hoy listo'); }); },
+  async copiaacceso(x) { try { await navigator.clipboard.writeText(x); avisar('Enlace copiado'); } catch (e) { avisar('No se pudo copiar. Usa el botón de WhatsApp'); } },
+  modoprop(x) { localStorage.setItem(MODO, x); pintar(); },
   cambiaqr() { if (seguro('qr')) cambiar(() => { }, 'abrir_turno', {}).then(b => b && avisar('QR cambiado. El anterior ya no sirve')); },
   nuevogarzon() { ui.vista = 'nuevogarzon'; pintarHoja(); },
   cambianombre() { ui.vista = 'nombre'; pintarHoja(); },
@@ -210,9 +276,9 @@ Object.assign(FORMAS, {
   },
   entrargarzon(form) {
     const e = form.elements;
+    if (!ui.codigo && !e.clave) return ui.sincam ? 0 : escanear();
     if (quienSoy().length < 2) { e.nombre.focus(); return avisar('Escribe tu nombre'); }
     if (ui.codigo) return autorizar(ui.codigo);
-    if (!e.clave) return escanear();
     const c = limpiarCodigo(e.clave.value); if (c.length < 8) { e.clave.focus(); return avisar('El código tiene 8 letras y números'); }
     autorizar(c);
   }

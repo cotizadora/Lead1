@@ -327,3 +327,5 @@ dialog #linea{position:sticky;z-index:2}dialog #linea .ltit{pointer-events:none}
 .confeti .una{width:14px;height:15px;border-radius:50% 50% 50% 50%/30% 30% 70% 70%}
 [data-e=entregado] .confeti i{animation-iteration-count:3}
 @keyframes l-salta{0%{opacity:1;transform:none}45%{opacity:1;transform:translate(var(--l),calc(var(--s)*-1)) rotate(var(--g))}100%{opacity:0;transform:translate(calc(var(--l)*1.5),10px) rotate(calc(var(--g)*2))}}
+.sincam{font-weight:700;padding:12px 14px;border-radius:4px;background:#fff3d9;color:var(--tinta)}#g-f{position:absolute;width:1px;height:1px;opacity:0}#g-f:focus-visible{outline:0}.entrada label.btn:has(+#g-f:focus-visible){outline:3px solid var(--dorado);outline-offset:3px}
+.ocod{margin-top:18px}.entrada .ver{margin:24px 0 0;text-align:center;font-size:16px;opacity:.8}.prop h2{margin:14px 0 8px}.prop>p{margin-top:12px}
